@@ -96,7 +96,7 @@ public static class ConfigImportPlanner
                 continue;
             }
 
-            // 보안 검증: URL 항목은 반드시 http:// 또는 https://만 허용
+            // 보안 검증: URL 항목은 반드시 http:// 또는 https://만 허용, click 항목은 유효한 스펙만 허용
             var cleanTarget = rawItem.TargetPath.Trim();
             if (rawItem.IsUrlType)
             {
@@ -107,6 +107,15 @@ public static class ConfigImportPlanner
                 }
                 cleanTarget = safeUrl;
             }
+            else if (rawItem.IsClickType)
+            {
+                if (!ClickTargetSpec.TryParse(cleanTarget, out var parsedClick, out _))
+                {
+                    rejectedUnsafe++;
+                    continue;
+                }
+                cleanTarget = parsedClick.ToTargetString();
+            }
 
             var clone = new HotkeyItemModel
             {
@@ -114,7 +123,9 @@ public static class ConfigImportPlanner
                 Name = string.IsNullOrWhiteSpace(rawItem.Name)
                     ? (rawItem.IsUrlType
                         ? UrlNormalizer.GetDefaultDisplayName(cleanTarget)
-                        : PathNormalizer.GetDefaultDisplayName(cleanTarget))
+                        : rawItem.IsClickType && ClickTargetSpec.TryParse(cleanTarget, out var defaultClick, out _)
+                            ? defaultClick.GetDefaultDisplayName()
+                            : PathNormalizer.GetDefaultDisplayName(cleanTarget))
                     : rawItem.Name.Trim(),
                 Type = rawItem.Type,
                 TargetPath = cleanTarget,
@@ -164,6 +175,8 @@ public static class ConfigImportPlanner
     {
         if (item.IsUrlType)
             return "url:" + UrlNormalizer.NormalizeForComparison(item.TargetPath);
+        if (item.IsClickType && ClickTargetSpec.TryParse(item.TargetPath, out var clickSpec, out _))
+            return "click:" + clickSpec.ToTargetString();
         if (item.IsAppsFolderTarget)
             return "aumid:" + item.TargetPath.Trim();
         return "path:" + PathNormalizer.Normalize(item.TargetPath);

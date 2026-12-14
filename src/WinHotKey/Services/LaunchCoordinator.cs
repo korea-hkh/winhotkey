@@ -16,6 +16,7 @@ public sealed class LaunchCoordinator : IDisposable
     private readonly IFolderLaunchStrategy _newWindowAppStrategy;
     private readonly IFolderLaunchStrategy _focusAppStrategy;
     private readonly IFolderLaunchStrategy _urlLaunchStrategy;
+    private readonly IFolderLaunchStrategy _clickLaunchStrategy;
     private readonly Func<LaunchMode> _defaultLaunchModeProvider;
     private readonly Dispatcher _dispatcher;
     private readonly LoggingService _logger;
@@ -33,6 +34,7 @@ public sealed class LaunchCoordinator : IDisposable
         IFolderLaunchStrategy newWindowAppStrategy,
         IFolderLaunchStrategy focusAppStrategy,
         IFolderLaunchStrategy urlLaunchStrategy,
+        IFolderLaunchStrategy clickLaunchStrategy,
         Func<LaunchMode> defaultLaunchModeProvider,
         Dispatcher dispatcher,
         LoggingService logger)
@@ -42,6 +44,7 @@ public sealed class LaunchCoordinator : IDisposable
         _newWindowAppStrategy = newWindowAppStrategy;
         _focusAppStrategy = focusAppStrategy;
         _urlLaunchStrategy = urlLaunchStrategy;
+        _clickLaunchStrategy = clickLaunchStrategy;
         _defaultLaunchModeProvider = defaultLaunchModeProvider;
         _dispatcher = dispatcher;
         _logger = logger;
@@ -64,7 +67,7 @@ public sealed class LaunchCoordinator : IDisposable
             return;
         }
 
-        var expandedPath = item.IsUrlType || item.IsAppsFolderTarget
+        var expandedPath = item.IsUrlType || item.IsClickType || item.IsAppsFolderTarget
             ? item.TargetPath.Trim()
             : PathNormalizer.Expand(item.TargetPath);
         var strategy = ResolveStrategy(item);
@@ -134,6 +137,8 @@ public sealed class LaunchCoordinator : IDisposable
     {
         if (item.IsUrlType)
             return _urlLaunchStrategy;
+        if (item.IsClickType)
+            return _clickLaunchStrategy;
 
         var effectiveMode = GetEffectiveLaunchMode(item);
 

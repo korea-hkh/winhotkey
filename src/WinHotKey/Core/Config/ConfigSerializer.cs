@@ -98,7 +98,7 @@ public static class ConfigSerializer
         // 중복 또는 빈 GUID 방지 + v1.0 초기 빌드에서 오염된 계산 속성 키 자동 정리
         string[] legacyComputedKeys =
         [
-            "isFolderType", "isAppType", "isUrlType", "isSupportedType",
+            "isFolderType", "isAppType", "isUrlType", "isClickType", "isSupportedType",
             "isSupportedFolderType", "isAppsFolderTarget",
         ];
 

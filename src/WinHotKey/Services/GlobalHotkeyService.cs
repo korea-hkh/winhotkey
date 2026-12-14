@@ -10,6 +10,7 @@ public enum SuspendReason
     None = 0,
     UserPause = 1 << 0,
     Recording = 1 << 1,
+    Picking = 1 << 2,
 }
 
 public interface IGlobalHotkeyService : IDisposable

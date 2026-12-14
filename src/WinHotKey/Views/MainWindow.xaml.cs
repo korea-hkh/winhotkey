@@ -36,6 +36,8 @@ public partial class MainWindow : Window
         _viewModel.BrowseAppFileDialogHandler = ShowBrowseAppFileDialog;
         _viewModel.AddUrlDialogHandler = ShowAddUrlDialog;
         _viewModel.EditItemDialogHandler = ShowEditItemDialog;
+        _viewModel.PickScreenPointHandler = PickScreenPointWithHiddenWindowAsync;
+        _viewModel.EditClickItemDialogHandler = ShowEditClickItemDialog;
         _viewModel.ExportConfigDialogHandler = ShowExportConfigDialog;
         _viewModel.ImportConfigDialogHandler = ShowImportConfigDialog;
         _viewModel.ChooseImportModeHandler = ShowChooseImportModeDialog;
@@ -152,6 +154,60 @@ public partial class MainWindow : Window
             Owner = this,
         };
         return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultPath, dlg.ResultLaunchMode) : null;
+    }
+
+    private async Task<PickedScreenPoint?> PickScreenPointWithHiddenWindowAsync()
+    {
+        var wasVisible = IsVisible;
+        _viewModel.SuspendHotkeysForPicker();
+        try
+        {
+            if (wasVisible)
+            {
+                Hide();
+                // 메인 창 숨김 전환이 끝난 뒤 오버레이를 표시해 가림 없는 화면 캡처 보장
+                await Task.Delay(120);
+            }
+
+            return await ScreenPickerSession.PickAsync();
+        }
+        finally
+        {
+            _viewModel.ResumeHotkeysForPicker();
+            if (wasVisible)
+            {
+                Show();
+                if (WindowState == WindowState.Minimized)
+                    WindowState = WindowState.Normal;
+                Activate();
+            }
+        }
+    }
+
+    private (string Name, ClickTargetSpec Spec)? ShowEditClickItemDialog(
+        string currentName,
+        ClickTargetSpec initialSpec,
+        PickedScreenPoint? pickedPoint,
+        bool isAddMode)
+    {
+        var dlg = new EditClickItemDialog(
+            currentName: currentName,
+            initialSpec: initialSpec,
+            pickedPoint: pickedPoint,
+            isAddMode: isAddMode,
+            repickAsyncHandler: PickScreenPointWithHiddenWindowAsync)
+        {
+            Owner = this,
+        };
+        return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultSpec) : null;
+    }
+
+    private async void OnAddClickButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsReadOnly) return;
+        AddMenuPopup.IsOpen = false;
+        SettingsMenuPopup.IsOpen = false;
+        await _viewModel.AddClickItemFlowAsync();
     }
 
     private void OnItemNameAreaMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

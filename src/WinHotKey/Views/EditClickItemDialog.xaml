@@ -1,0 +1,157 @@
+<Window x:Class="WinHotKey.Views.EditClickItemDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:WinHotKey.Core.Localization"
+        Title="{Binding [ClickDialog.Title.Add], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+        Width="480"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. 표시 이름 -->
+        <TextBlock Grid.Row="0"
+                   Text="{Binding [EditDialog.Label.Name], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,6" />
+        <TextBox x:Name="NameTextBox"
+                 Grid.Row="1"
+                 Margin="0,0,0,14"
+                 AutomationProperties.Name="{Binding [EditDialog.Label.Name], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+
+        <!-- 2. 좌표 기준 -->
+        <TextBlock Grid.Row="2"
+                   Text="{Binding [ClickDialog.Label.Mode], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,6" />
+        <ComboBox x:Name="ModeComboBox"
+                  Grid.Row="3"
+                  Margin="0,0,0,14"
+                  SelectionChanged="OnModeSelectionChanged"
+                  AutomationProperties.Name="{Binding [ClickDialog.Label.Mode], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
+            <ComboBoxItem Tag="screen"
+                          Content="{Binding [ClickDialog.Mode.Screen], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+            <ComboBoxItem Tag="activeWindow"
+                          Content="{Binding [ClickDialog.Mode.ActiveWindow], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+        </ComboBox>
+
+        <!-- 3. X / Y 좌표 + 위치 다시 찍기 -->
+        <TextBlock x:Name="CoordLabelTextBlock"
+                   Grid.Row="4"
+                   Text="{Binding [ClickDialog.Label.Coords], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,6" />
+        <Grid Grid.Row="5" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="X" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0" />
+            <TextBox x:Name="CoordXTextBox" Grid.Column="1" AutomationProperties.Name="X" />
+
+            <TextBlock Grid.Column="3" Text="Y" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0" />
+            <TextBox x:Name="CoordYTextBox" Grid.Column="4" AutomationProperties.Name="Y" />
+
+            <Button x:Name="RepickButton"
+                    Grid.Column="6"
+                    Padding="11,5"
+                    Click="OnRepickClick"
+                    AutomationProperties.Name="{Binding [ClickDialog.Repick], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE81D;"
+                               FontFamily="Segoe MDL2 Assets"
+                               FontSize="13"
+                               Foreground="#8764B8"
+                               VerticalAlignment="Center"
+                               Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding [ClickDialog.Repick], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- 4. 클릭 동작 -->
+        <TextBlock Grid.Row="6"
+                   Text="{Binding [ClickDialog.Label.Action], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,6" />
+        <ComboBox x:Name="ButtonComboBox"
+                  Grid.Row="7"
+                  Margin="0,0,0,12"
+                  AutomationProperties.Name="{Binding [ClickDialog.Label.Action], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
+            <ComboBoxItem Tag="left"
+                          Content="{Binding [Click.Button.Left], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+            <ComboBoxItem Tag="doubleLeft"
+                          Content="{Binding [Click.Button.DoubleLeft], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+            <ComboBoxItem Tag="right"
+                          Content="{Binding [Click.Button.Right], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+        </ComboBox>
+
+        <!-- 5. 커서 복귀 체크박스 -->
+        <CheckBox x:Name="RestoreCursorCheckBox"
+                  Grid.Row="8"
+                  Content="{Binding [ClickDialog.RestoreCursor], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                  IsChecked="True"
+                  Margin="0,0,0,12"
+                  AutomationProperties.Name="{Binding [ClickDialog.RestoreCursor], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+
+        <!-- 6. Windows 보안(UIPI) 안내 -->
+        <Border Grid.Row="9"
+                Background="#14808080"
+                BorderBrush="#33808080"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="10,7"
+                Margin="0,0,0,10">
+            <TextBlock Text="{Binding [ClickDialog.UipiNotice], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                       FontSize="11.5"
+                       Opacity="0.8"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <!-- 7. 유효성 오류 메시지 -->
+        <TextBlock x:Name="ErrorTextBlock"
+                   Grid.Row="10"
+                   Foreground="#D13438"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Visibility="Collapsed"
+                   Margin="0,0,0,10" />
+
+        <!-- 8. 취소 / 저장 -->
+        <StackPanel Grid.Row="11"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,4,0,0">
+            <Button Content="{Binding [Common.Cancel], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                    Width="84"
+                    IsCancel="True"
+                    Margin="0,0,8,0" />
+            <Button Content="{Binding [Common.Save], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                    Width="84"
+                    IsDefault="True"
+                    Click="OnSaveClick" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -113,7 +113,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool CanEdit => !IsReadOnly;
     public bool IsKorean => Strings.Instance.IsKorean;
     public bool IsEnglish => Strings.Instance.IsEnglish;
-    public string AppVersionText => "WinHotKey 1.1";
+    public string AppVersionText => "WinHotKey 1.2";
     public LaunchMode EffectiveDefaultLaunchMode =>
         AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
 
@@ -121,6 +121,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Func<string?>? BrowseAppFileDialogHandler { get; set; }
     public Func<IEnumerable<HotkeyItemModel>, (string Name, string Url)?>? AddUrlDialogHandler { get; set; }
     public Func<string, string, string, string?, IEnumerable<HotkeyItemModel>, Guid, bool, (string Name, string Path, string? LaunchMode)?>? EditItemDialogHandler { get; set; }
+    public Func<Task<PickedScreenPoint?>>? PickScreenPointHandler { get; set; }
+    public Func<string, ClickTargetSpec, PickedScreenPoint?, bool, (string Name, ClickTargetSpec Spec)?>? EditClickItemDialogHandler { get; set; }
     public Func<string?>? ExportConfigDialogHandler { get; set; }
     public Func<string?>? ImportConfigDialogHandler { get; set; }
     public Func<ConfigImportMode?>? ChooseImportModeHandler { get; set; }
@@ -599,11 +601,71 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         EditItemInternal(item, focusPathField: false);
     }
 
+    public void SuspendHotkeysForPicker()
+    {
+        _hotkeyService.Suspend(SuspendReason.Picking);
+    }
+
+    public void ResumeHotkeysForPicker()
+    {
+        var failed = _hotkeyService.Resume(SuspendReason.Picking);
+        if (!IsUserPaused)
+            UpdateItemStatusesAfterApply(failed);
+    }
+
+    public async Task AddClickItemFlowAsync()
+    {
+        if (IsReadOnly) return;
+
+        CancelActiveRecordingIfAny();
+        if (PickScreenPointHandler is null || EditClickItemDialogHandler is null)
+            return;
+
+        var picked = await PickScreenPointHandler();
+        if (picked is null)
+        {
+            SetInlineFeedback(Strings.Get("Feedback.ClickCancelled"), isError: false);
+            return;
+        }
+
+        var initialSpec = new ClickTargetSpec(
+            Mode: ClickCoordinateMode.Screen,
+            X: picked.AbsoluteX,
+            Y: picked.AbsoluteY,
+            Button: ClickMouseButton.Left,
+            RestoreCursor: true);
+
+        var defaultName = initialSpec.GetDefaultDisplayName();
+        var configured = EditClickItemDialogHandler(defaultName, initialSpec, picked, true);
+        if (configured is null)
+            return;
+
+        var model = new HotkeyItemModel
+        {
+            Id = Guid.NewGuid(),
+            Name = configured.Value.Name,
+            Type = HotkeyItemModel.TypeClick,
+            TargetPath = configured.Value.Spec.ToTargetString(),
+            Enabled = true,
+        };
+        _config.Items.Add(model);
+
+        var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
+        Items.Add(vm);
+        SelectedItem = vm;
+        ScrollToItemHandler?.Invoke(vm);
+
+        _pathHealthService.Recheck(model);
+        _configService.RequestSave(_config);
+        UpdateActiveCountSummary();
+        SetInlineFeedback(Strings.Format("Feedback.ClickAdded", vm.Name), isError: false);
+    }
+
     public void HandleItemNameDoubleClick(HotkeyItemViewModel? item)
     {
         if (item is null || !item.IsSupportedType) return;
 
-        if (item.IsUrlType)
+        if (item.IsUrlType || item.IsClickType)
         {
             EditItemInternal(item, focusPathField: true);
         }
@@ -619,6 +681,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (item is null || IsReadOnly || !item.IsSupportedType) return;
 
         CancelActiveRecordingIfAny();
+
+        if (item.IsClickType)
+        {
+            if (EditClickItemDialogHandler is null) return;
+            var currentSpec = ClickTargetSpec.TryParse(item.TargetPath, out var parsed, out _)
+                ? parsed
+                : new ClickTargetSpec(ClickCoordinateMode.Screen, 0, 0);
+
+            var editedClick = EditClickItemDialogHandler(item.Name, currentSpec, null, false);
+            if (editedClick is null) return;
+
+            item.UpdateNameAndPath(editedClick.Value.Name, editedClick.Value.Spec.ToTargetString());
+            _pathHealthService.Recheck(item.Model);
+            _configService.RequestSave(_config);
+            SetInlineFeedback(Strings.Format("Feedback.ItemUpdated", item.Name), isError: false);
+            return;
+        }
+
         var edited = EditItemDialogHandler?.Invoke(
             item.Name,
             item.TargetPath,
@@ -1303,9 +1383,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var matched = item.IsUrlType
                 ? UrlNormalizer.AreEqual(item.TargetPath, normalizedPath)
-                : item.Model.IsAppsFolderTarget
+                : item.IsClickType
                     ? string.Equals(item.TargetPath, normalizedPath, StringComparison.OrdinalIgnoreCase)
-                    : PathNormalizer.AreEqual(item.TargetPath, normalizedPath);
+                    : item.Model.IsAppsFolderTarget
+                        ? string.Equals(item.TargetPath, normalizedPath, StringComparison.OrdinalIgnoreCase)
+                        : PathNormalizer.AreEqual(item.TargetPath, normalizedPath);
 
             if (matched)
             {
@@ -1341,17 +1423,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnLaunchFailed(HotkeyItemModel model, LaunchResult result)
     {
-        var title = model.IsUrlType
-            ? Strings.Get("Tray.Balloon.LaunchFailed.UrlTitle")
-            : model.IsAppType
-                ? Strings.Get("Tray.Balloon.LaunchFailed.AppTitle")
-                : Strings.Get("Tray.Balloon.LaunchFailed.FolderTitle");
+        var title = model.IsClickType
+            ? Strings.Get("Tray.Balloon.LaunchFailed.ClickTitle")
+            : model.IsUrlType
+                ? Strings.Get("Tray.Balloon.LaunchFailed.UrlTitle")
+                : model.IsAppType
+                    ? Strings.Get("Tray.Balloon.LaunchFailed.AppTitle")
+                    : Strings.Get("Tray.Balloon.LaunchFailed.FolderTitle");
         var hint = result.ErrorMessage ?? Strings.Get("Tray.Balloon.LaunchFailed.DefaultHint");
-        var bodyKey = model.IsUrlType
-            ? "Tray.Balloon.LaunchFailed.UrlBody"
-            : model.IsAppType
-                ? "Tray.Balloon.LaunchFailed.AppBody"
-                : "Tray.Balloon.LaunchFailed.FolderBody";
+        var bodyKey = model.IsClickType
+            ? "Tray.Balloon.LaunchFailed.ClickBody"
+            : model.IsUrlType
+                ? "Tray.Balloon.LaunchFailed.UrlBody"
+                : model.IsAppType
+                    ? "Tray.Balloon.LaunchFailed.AppBody"
+                    : "Tray.Balloon.LaunchFailed.FolderBody";
         _trayService.ShowBalloon(
             title,
             Strings.Format(bodyKey, model.Name, hint),

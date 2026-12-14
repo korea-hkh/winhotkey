@@ -45,15 +45,19 @@ public partial class OsdOverlayWindow : Window
 
         var isApp = string.Equals(itemType, Core.Config.HotkeyItemModel.TypeApp, StringComparison.OrdinalIgnoreCase);
         var isUrl = string.Equals(itemType, Core.Config.HotkeyItemModel.TypeUrl, StringComparison.OrdinalIgnoreCase);
+        var isClick = string.Equals(itemType, Core.Config.HotkeyItemModel.TypeClick, StringComparison.OrdinalIgnoreCase);
 
         TitleText.Text = title;
         ActionBadgeText.Text = actionKind switch
         {
             LaunchActionKind.Focused => Strings.Get("Osd.Focused"),
             LaunchActionKind.Minimized => Strings.Get("Osd.Minimized"),
-            _ => isUrl
-                ? Strings.Get("Osd.OpenUrl")
-                : isApp ? Strings.Get("Osd.LaunchApp") : Strings.Get("Osd.OpenFolder"),
+            LaunchActionKind.Clicked => Strings.Get("Osd.Clicked"),
+            _ => isClick
+                ? Strings.Get("Osd.Clicked")
+                : isUrl
+                    ? Strings.Get("Osd.OpenUrl")
+                    : isApp ? Strings.Get("Osd.LaunchApp") : Strings.Get("Osd.OpenFolder"),
         };
 
         if (icon is not null)
@@ -65,12 +69,14 @@ public partial class OsdOverlayWindow : Window
         else
         {
             IconImage.Visibility = Visibility.Collapsed;
-            GlyphText.Text = isUrl ? "\uE774" : isApp ? "\uE74C" : "\uE8B7";
-            GlyphText.Foreground = isUrl
-                ? new SolidColorBrush(Color.FromRgb(0x3C, 0xC8, 0x7A))
-                : isApp
-                    ? new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF))
-                    : new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x46));
+            GlyphText.Text = isClick ? "\uE81D" : isUrl ? "\uE774" : isApp ? "\uE74C" : "\uE8B7";
+            GlyphText.Foreground = isClick
+                ? new SolidColorBrush(Color.FromRgb(0xB4, 0x8C, 0xFF))
+                : isUrl
+                    ? new SolidColorBrush(Color.FromRgb(0x3C, 0xC8, 0x7A))
+                    : isApp
+                        ? new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF))
+                        : new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x46));
             GlyphText.Visibility = Visibility.Visible;
         }
 

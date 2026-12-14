@@ -99,8 +99,9 @@ public sealed class TrayIconService : IDisposable
         openSettings.Click += (_, _) => OpenSettingsRequested?.Invoke();
         _menu.Items.Add(openSettings);
 
+        // 화면 클릭(click) 항목은 트레이 메뉴 닫힘·포커스 충돌 방지를 위해 빠른 열기 목록에서 제외 (PRD F-16)
         var entries = _quickOpenProvider()
-            .Where(x => x.Item.IsSupportedType && x.PathStatus != PathStatus.Missing)
+            .Where(x => x.Item.IsSupportedType && !x.Item.IsClickType && x.PathStatus != PathStatus.Missing)
             .ToList();
 
         if (entries.Count > 0)

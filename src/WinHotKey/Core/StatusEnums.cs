@@ -27,6 +27,7 @@ public enum LaunchActionKind
     Opened,
     Focused,
     Minimized,
+    Clicked,
     Failed,
 }
 

@@ -314,6 +314,9 @@
                                                         <DataTrigger Binding="{Binding IsUrlType}" Value="True">
                                                             <Setter Property="Foreground" Value="#10893E" />
                                                         </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsClickType}" Value="True">
+                                                            <Setter Property="Foreground" Value="#8764B8" />
+                                                        </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsPathMissing}" Value="True">
                                                             <Setter Property="Foreground" Value="#D13438" />
                                                         </DataTrigger>
@@ -338,12 +341,12 @@
                                                    FontSize="13"
                                                    FontWeight="Medium"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding TargetPath}"
+                                        <TextBlock Text="{Binding ItemSubtitle}"
                                                    FontSize="11"
                                                    Opacity="0.72"
                                                    TextWrapping="Wrap"
                                                    Margin="0,1,0,0"
-                                                   Visibility="{Binding ShowUrlSubtitle, Converter={StaticResource BoolToVis}}" />
+                                                   Visibility="{Binding ShowItemSubtitle, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock Text="{Binding PathWarningText}"
                                                    FontSize="11"
                                                    TextTrimming="CharacterEllipsis"
@@ -475,6 +478,27 @@
                             ToolTip="{Binding [Footer.Remove.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                             Command="{Binding RemoveSelectedCommand}"
                             AutomationProperties.Name="{Binding [Footer.Remove.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
+                    <Button x:Name="AddClickButton"
+                            Height="30"
+                            Padding="10,0"
+                            Margin="14,0,0,0"
+                            ToolTip="{Binding [Footer.AddClick.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                            IsEnabled="{Binding CanEdit}"
+                            Click="OnAddClickButtonClick"
+                            AutomationProperties.Name="{Binding [Footer.AddClick.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE81D;"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="13"
+                                       Foreground="#8764B8"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding [Footer.AddClick.Label], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
                     <!-- '+' 클릭 시 열리는 폴더 선택 + 설치된 응용프로그램 5개 스크롤 드롭다운 팝업 -->
                     <Popup x:Name="AddMenuPopup"

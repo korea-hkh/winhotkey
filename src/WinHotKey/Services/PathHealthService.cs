@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.NetworkInformation;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
 using WinHotKey.Native;
@@ -40,6 +41,7 @@ public sealed class PathHealthService : IDisposable
 
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     public void CheckAll(IEnumerable<HotkeyItemModel> items)
@@ -55,6 +57,14 @@ public sealed class PathHealthService : IDisposable
             if (item.IsUrlType)
             {
                 var ok = UrlNormalizer.TryNormalize(item.TargetPath, out _, out _);
+                NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
+                continue;
+            }
+
+            if (item.IsClickType)
+            {
+                var ok = ClickTargetSpec.TryParse(item.TargetPath, out var spec, out _) &&
+                         ScreenClickInterop.IsWithinCurrentScreens(spec);
                 NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
                 continue;
             }
@@ -93,6 +103,14 @@ public sealed class PathHealthService : IDisposable
         if (item.IsUrlType)
         {
             var ok = UrlNormalizer.TryNormalize(item.TargetPath, out _, out _);
+            NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
+            return;
+        }
+
+        if (item.IsClickType)
+        {
+            var ok = ClickTargetSpec.TryParse(item.TargetPath, out var spec, out _) &&
+                     ScreenClickInterop.IsWithinCurrentScreens(spec);
             NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
             return;
         }
@@ -148,6 +166,12 @@ public sealed class PathHealthService : IDisposable
         if (_disposed) return;
         _networkDebounceTimer ??= new Timer(_ => DispatchCheckAll(), null, Timeout.Infinite, Timeout.Infinite);
         _networkDebounceTimer.Change(NetworkChangeDebounceMs, Timeout.Infinite);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+        DispatchCheckAll();
     }
 
     private void DispatchCheckAll()
@@ -229,6 +253,7 @@ public sealed class PathHealthService : IDisposable
         _disposed = true;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _deviceDebounceTimer?.Dispose();
         _networkDebounceTimer?.Dispose();
     }

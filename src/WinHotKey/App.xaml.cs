@@ -55,7 +55,7 @@ public partial class App : Application
 
         // 4. 로거 시작
         _logger = new LoggingService();
-        _logger.Info("app.start", $"version=1.1.0 minimized={isMinimized}");
+        _logger.Info("app.start", $"version=1.2.0 minimized={isMinimized}");
 
         // 5. 설정 저장 모드 결정 및 로드/복구 + UI 언어 초기화
         _configService = new ConfigService(logger: _logger);
@@ -76,6 +76,7 @@ public partial class App : Application
         var newWindowApp = new AppLaunchStrategy();
         var focusApp = new FocusOrToggleAppStrategy(newWindowApp, focusService);
         var urlStrategy = new UrlLaunchStrategy();
+        var clickStrategy = new ScreenClickLaunchStrategy();
 
         _launchCoordinator = new LaunchCoordinator(
             newWindowFolderStrategy: newWindowFolder,
@@ -83,6 +84,7 @@ public partial class App : Application
             newWindowAppStrategy: newWindowApp,
             focusAppStrategy: focusApp,
             urlLaunchStrategy: urlStrategy,
+            clickLaunchStrategy: clickStrategy,
             defaultLaunchModeProvider: () => _mainViewModel?.EffectiveDefaultLaunchMode ?? LaunchMode.FocusExisting,
             dispatcher: Dispatcher,
             logger: _logger);

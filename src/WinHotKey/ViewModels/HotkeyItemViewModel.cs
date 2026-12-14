@@ -17,6 +17,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     public bool IsFolderType => Model.IsFolderType;
     public bool IsAppType => Model.IsAppType;
     public bool IsUrlType => Model.IsUrlType;
+    public bool IsClickType => Model.IsClickType;
     public bool IsSupportedType => Model.IsSupportedType;
     public bool IsSupportedFolderType => Model.IsSupportedFolderType;
 
@@ -46,6 +47,8 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsPathOffline))]
     [NotifyPropertyChangedFor(nameof(HasPathWarning))]
     [NotifyPropertyChangedFor(nameof(ShowUrlSubtitle))]
+    [NotifyPropertyChangedFor(nameof(ShowItemSubtitle))]
+    [NotifyPropertyChangedFor(nameof(ItemSubtitle))]
     [NotifyPropertyChangedFor(nameof(PathWarningText))]
     [NotifyPropertyChangedFor(nameof(FolderIconGlyph))]
     [NotifyPropertyChangedFor(nameof(ShowGlyphIcon))]
@@ -87,9 +90,25 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     public bool IsPathOffline => PathStatus == PathStatus.Offline;
     public bool HasPathWarning => !IsSupportedType || IsPathMissing || IsPathOffline;
     public bool ShowUrlSubtitle => IsUrlType && !HasPathWarning;
+    public bool ShowItemSubtitle => (IsUrlType || IsClickType) && !HasPathWarning;
+
+    public string ItemSubtitle
+    {
+        get
+        {
+            if (IsUrlType)
+                return TargetPath;
+            if (IsClickType && ClickTargetSpec.TryParse(TargetPath, out var spec, out _))
+                return spec.FormatSubtitle();
+            return string.Empty;
+        }
+    }
+
     public string NameAreaTooltip => IsUrlType
         ? Strings.Format("Item.Tooltip.Url", TargetPath)
-        : Strings.Format("Item.Tooltip.Launch", TargetPath);
+        : IsClickType
+            ? Strings.Format("Item.Tooltip.Click", ItemSubtitle)
+            : Strings.Format("Item.Tooltip.Launch", TargetPath);
 
     public string PathWarningText
     {
@@ -98,9 +117,11 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
             if (!IsSupportedType)
                 return Strings.Format("Item.Warning.Unsupported", Model.Type);
             if (IsPathMissing)
-                return IsUrlType
-                    ? Strings.Get("Item.Warning.MissingUrl")
-                    : IsAppType ? Strings.Get("Item.Warning.MissingApp") : Strings.Get("Item.Warning.MissingFolder");
+                return IsClickType
+                    ? Strings.Get("Item.Warning.MissingClick")
+                    : IsUrlType
+                        ? Strings.Get("Item.Warning.MissingUrl")
+                        : IsAppType ? Strings.Get("Item.Warning.MissingApp") : Strings.Get("Item.Warning.MissingFolder");
             if (IsPathOffline)
                 return Strings.Get("Item.Warning.Offline");
             return string.Empty;
@@ -113,6 +134,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
         {
             if (IsPathMissing) return "\uE7BA";
             if (IsPathOffline) return "\uE753";
+            if (IsClickType) return "\uE81D";
             if (IsUrlType) return "\uE774";
             return IsAppType ? "\uE74C" : "\uE8B7";
         }
@@ -179,6 +201,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
         Name = newName;
         TargetPath = newPath;
         PathStatus = PathStatus.Checking;
+        OnPropertyChanged(nameof(ItemSubtitle));
         OnPropertyChanged(nameof(NameAreaTooltip));
         OnPropertyChanged(nameof(AutomationItemName));
     }
@@ -192,6 +215,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        OnPropertyChanged(nameof(ItemSubtitle));
         OnPropertyChanged(nameof(NameAreaTooltip));
         OnPropertyChanged(nameof(PathWarningText));
         OnPropertyChanged(nameof(ShortcutDisplayText));
