@@ -9,6 +9,7 @@ public partial class EditItemDialog : Window
 {
     private readonly IEnumerable<HotkeyItemModel> _allItems;
     private readonly Guid _editingId;
+    private readonly bool _isApp;
 
     public string ResultName { get; private set; } = string.Empty;
     public string ResultPath { get; private set; } = string.Empty;
@@ -16,12 +17,20 @@ public partial class EditItemDialog : Window
     public EditItemDialog(
         string currentName,
         string currentPath,
+        bool isApp,
         IEnumerable<HotkeyItemModel> allItems,
         Guid editingId)
     {
         InitializeComponent();
+        _isApp = isApp;
         _allItems = allItems;
         _editingId = editingId;
+
+        if (_isApp)
+        {
+            Title = "응용프로그램 편집";
+            PathLabelTextBlock.Text = "응용프로그램 경로 또는 앱 식별자 (shell:AppsFolder\\...)";
+        }
 
         NameTextBox.Text = currentName;
         PathTextBox.Text = currentPath;
@@ -34,6 +43,25 @@ public partial class EditItemDialog : Window
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
     {
+        if (_isApp)
+        {
+            var fileDialog = new OpenFileDialog
+            {
+                Title = "실행할 응용프로그램 선택",
+                Filter = "실행 파일 (*.exe;*.lnk)|*.exe;*.lnk|모든 파일 (*.*)|*.*",
+                Multiselect = false,
+            };
+
+            if (fileDialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(fileDialog.FileName))
+            {
+                PathTextBox.Text = fileDialog.FileName;
+                if (string.IsNullOrWhiteSpace(NameTextBox.Text))
+                    NameTextBox.Text = Path.GetFileNameWithoutExtension(fileDialog.FileName);
+                HideError();
+            }
+            return;
+        }
+
         var dialog = new OpenFolderDialog
         {
             Title = "단축키로 열 폴더 선택",
@@ -60,7 +88,7 @@ public partial class EditItemDialog : Window
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            ShowError("폴더 경로를 입력해 주세요.");
+            ShowError(_isApp ? "응용프로그램 경로를 입력해 주세요." : "폴더 경로를 입력해 주세요.");
             return;
         }
 
@@ -71,9 +99,14 @@ public partial class EditItemDialog : Window
         foreach (var other in _allItems)
         {
             if (other.Id == _editingId) continue;
-            if (PathNormalizer.AreEqual(other.TargetPath, path))
+
+            var isDup = _isApp && path.StartsWith(HotkeyItemModel.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase)
+                ? string.Equals(other.TargetPath, path, StringComparison.OrdinalIgnoreCase)
+                : PathNormalizer.AreEqual(other.TargetPath, path);
+
+            if (isDup)
             {
-                ShowError($"이미 등록된 폴더입니다 ('{other.Name}').");
+                ShowError($"이미 등록된 대상입니다 ('{other.Name}').");
                 return;
             }
         }

@@ -53,6 +53,79 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetKeyNameTextW(int lParam, [Out] char[] lpString, int cchSize);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteObject(nint hObject);
+
+    [DllImport("shell32.dll", PreserveSig = true)]
+    public static extern int SHGetKnownFolderItem(
+        [In] ref Guid rfid,
+        uint dwFlags,
+        nint hToken,
+        [In] ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItem ppv);
+
+    public static readonly Guid FOLDERID_AppsFolder = new("1E87508D-89C2-42F0-8A7E-645A0F50CA58");
+    public static readonly Guid BHID_EnumItems = new("94F60519-2850-4924-AA5A-D15E84868039");
+    public static readonly Guid IID_IShellItem = new("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+    public static readonly Guid IID_IEnumShellItems = new("70629033-E363-4A28-A567-0DB78006E6D7");
+
+    public const uint SIGDN_NORMALDISPLAY = 0x00000000;
+    public const uint SIGDN_PARENTRELATIVEPARSING = 0x80018001;
+
+    public const uint SIIGBF_RESIZETOFIT = 0x00000000;
+    public const uint SIIGBF_BIGGERSIZEOK = 0x00000001;
+    public const uint SIIGBF_ICONONLY = 0x00000004;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SIZE
+    {
+        public int cx;
+        public int cy;
+        public SIZE(int cx, int cy) { this.cx = cx; this.cy = cy; }
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")]
+    public interface IShellItem
+    {
+        [PreserveSig]
+        int BindToHandler(nint pbc, [In] ref Guid bhid, [In] ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IEnumShellItems ppv);
+        [PreserveSig]
+        int GetParent(out IShellItem ppsi);
+        [PreserveSig]
+        int GetDisplayName(uint sigdnName, out nint ppszName);
+        [PreserveSig]
+        int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+        [PreserveSig]
+        int Compare(IShellItem psi, uint hint, out int piOrder);
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("70629033-E363-4A28-A567-0DB78006E6D7")]
+    public interface IEnumShellItems
+    {
+        [PreserveSig]
+        int Next(uint celt, [MarshalAs(UnmanagedType.Interface)] out IShellItem rgelt, out uint pceltFetched);
+        [PreserveSig]
+        int Skip(uint celt);
+        [PreserveSig]
+        int Reset();
+        [PreserveSig]
+        int Clone(out IEnumShellItems ppenum);
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B")]
+    public interface IShellItemImageFactory
+    {
+        [PreserveSig]
+        int GetImage(SIZE size, uint flags, out nint phbm);
+    }
 }
 
 internal static class ShortcutResolver

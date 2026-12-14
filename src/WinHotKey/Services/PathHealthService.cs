@@ -18,6 +18,7 @@ public sealed class PathHealthService : IDisposable
     private readonly LoggingService _logger;
     private readonly ConcurrentDictionary<string, Task<PathStatus>> _activeProbes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<IReadOnlyList<HotkeyItemModel>> _itemsProvider;
+    private readonly InstalledAppsService? _installedAppsService;
 
     private long _lastWindowActivatedCheckTicks;
     private Timer? _deviceDebounceTimer;
@@ -29,11 +30,13 @@ public sealed class PathHealthService : IDisposable
     public PathHealthService(
         Dispatcher dispatcher,
         LoggingService logger,
-        Func<IReadOnlyList<HotkeyItemModel>> itemsProvider)
+        Func<IReadOnlyList<HotkeyItemModel>> itemsProvider,
+        InstalledAppsService? installedAppsService = null)
     {
         _dispatcher = dispatcher;
         _logger = logger;
         _itemsProvider = itemsProvider;
+        _installedAppsService = installedAppsService;
 
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
@@ -46,8 +49,15 @@ public sealed class PathHealthService : IDisposable
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
-            if (!item.IsSupportedFolderType || string.IsNullOrWhiteSpace(item.TargetPath))
+            if (!item.IsSupportedType || string.IsNullOrWhiteSpace(item.TargetPath))
                 continue;
+
+            if (item.IsAppType)
+            {
+                if (seen.Add(item.TargetPath))
+                    _ = CheckAppItemAsync(item);
+                continue;
+            }
 
             var norm = PathNormalizer.Normalize(item.TargetPath);
             if (!string.IsNullOrEmpty(norm) && seen.Add(norm))
@@ -70,14 +80,46 @@ public sealed class PathHealthService : IDisposable
 
     public void Recheck(HotkeyItemModel item)
     {
-        if (_disposed || !item.IsSupportedFolderType || string.IsNullOrWhiteSpace(item.TargetPath))
+        if (_disposed || !item.IsSupportedType || string.IsNullOrWhiteSpace(item.TargetPath))
             return;
+
+        if (item.IsAppType)
+        {
+            _ = CheckAppItemAsync(item);
+            return;
+        }
 
         var norm = PathNormalizer.Normalize(item.TargetPath);
         if (string.IsNullOrEmpty(norm))
             return;
 
         _ = CheckPathInternalAsync(norm, PathNormalizer.Expand(item.TargetPath));
+    }
+
+    private async Task CheckAppItemAsync(HotkeyItemModel item)
+    {
+        if (item.IsAppsFolderTarget)
+        {
+            if (_installedAppsService is not null)
+            {
+                await _installedAppsService.GetInstalledAppsAsync().ConfigureAwait(false);
+                var exists = _installedAppsService.FindByTargetPath(item.TargetPath) is not null;
+                NotifyStatus(item.TargetPath, exists ? PathStatus.Ok : PathStatus.Missing);
+            }
+            else
+            {
+                NotifyStatus(item.TargetPath, PathStatus.Ok);
+            }
+            return;
+        }
+
+        var expanded = PathNormalizer.Expand(item.TargetPath);
+        var norm = PathNormalizer.Normalize(item.TargetPath);
+        var fileExists = await Task.Run(() =>
+        {
+            try { return File.Exists(expanded); } catch { return false; }
+        }).ConfigureAwait(false);
+        NotifyStatus(norm, fileExists ? PathStatus.Ok : PathStatus.Missing);
     }
 
     public void NotifyVolumeDeviceChanged()
@@ -192,6 +234,26 @@ public sealed class WindowsDropPathInspector : IDropPathInspector
             try
             {
                 return Directory.Exists(path);
+            }
+            catch
+            {
+                return false;
+            }
+        });
+
+        return task.Wait(DirCheckTimeoutMs) && task.Result;
+    }
+
+    public bool IsFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        var task = Task.Run(() =>
+        {
+            try
+            {
+                return File.Exists(path);
             }
             catch
             {

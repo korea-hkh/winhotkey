@@ -17,6 +17,7 @@ public partial class App : Application
     private LaunchCoordinator? _launchCoordinator;
     private PathHealthService? _pathHealthService;
     private StartupService? _startupService;
+    private InstalledAppsService? _installedAppsService;
     private TrayIconService? _trayService;
     private MainViewModel? _mainViewModel;
     private MainWindow? _mainWindow;
@@ -61,16 +62,20 @@ public partial class App : Application
         var messageWindow = new HiddenMessageWindow();
         _hotkeyService = new GlobalHotkeyService(messageWindow, _logger);
 
-        // 7. 실행 코디네이터 + 경로 상태 점검 + 자동 실행 서비스
+        // 7. 실행 코디네이터 + 설치 앱 감지 + 경로 상태 점검 + 자동 실행 서비스
+        _installedAppsService = new InstalledAppsService(_logger);
+
         _launchCoordinator = new LaunchCoordinator(
             new ShellExecuteLaunchStrategy(),
+            new AppLaunchStrategy(),
             Dispatcher,
             _logger);
 
         _pathHealthService = new PathHealthService(
             Dispatcher,
             _logger,
-            () => _mainViewModel?.GetModelSnapshot() ?? []);
+            () => _mainViewModel?.GetModelSnapshot() ?? [],
+            _installedAppsService);
 
         _startupService = new StartupService(_logger);
 
@@ -88,6 +93,7 @@ public partial class App : Application
             _configService,
             _startupService,
             _trayService,
+            _installedAppsService,
             new WindowsDropPathInspector(),
             _logger);
 
@@ -115,7 +121,10 @@ public partial class App : Application
             ShowMainWindow();
         }
 
-        // 백그라운드: 경로 상태 점검 + 자동 실행 정합성 확인
+        // 백그라운드: 경로 상태 점검 + 등록된 앱 아이콘 선로딩 + 자동 실행 정합성 확인
+        if (loadInfo.Config.Items.Any(i => i.IsAppType))
+            _ = _installedAppsService.GetInstalledAppsAsync();
+
         _pathHealthService.CheckAll(loadInfo.Config.Items);
         var startupSnapshot = _startupService.Reconcile(
             loadInfo.Config.Settings.StartAtLogin,

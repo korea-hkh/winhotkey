@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
@@ -12,6 +13,9 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     public HotkeyItemModel Model { get; }
 
     public Guid Id => Model.Id;
+    public bool IsFolderType => Model.IsFolderType;
+    public bool IsAppType => Model.IsAppType;
+    public bool IsSupportedType => Model.IsSupportedType;
     public bool IsSupportedFolderType => Model.IsSupportedFolderType;
 
     [ObservableProperty]
@@ -31,11 +35,17 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     private HotkeyStatus _hotkeyStatus;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAppIcon))]
+    [NotifyPropertyChangedFor(nameof(ShowGlyphIcon))]
+    private ImageSource? _appIcon;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPathMissing))]
     [NotifyPropertyChangedFor(nameof(IsPathOffline))]
     [NotifyPropertyChangedFor(nameof(HasPathWarning))]
     [NotifyPropertyChangedFor(nameof(PathWarningText))]
     [NotifyPropertyChangedFor(nameof(FolderIconGlyph))]
+    [NotifyPropertyChangedFor(nameof(ShowGlyphIcon))]
     private PathStatus _pathStatus = PathStatus.Checking;
 
     [ObservableProperty]
@@ -65,27 +75,38 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
 
     public bool IsConflict => HotkeyStatus == HotkeyStatus.Conflict;
     public bool IsNoHotkey => HotkeyStatus == HotkeyStatus.NoHotkey;
-    public double RowOpacity => !IsSupportedFolderType || HotkeyStatus == HotkeyStatus.Disabled ? 0.52 : 1.0;
+    public double RowOpacity => !IsSupportedType || HotkeyStatus == HotkeyStatus.Disabled ? 0.52 : 1.0;
+
+    public bool HasAppIcon => AppIcon is not null && !IsPathMissing;
+    public bool ShowGlyphIcon => !HasAppIcon;
 
     public bool IsPathMissing => PathStatus == PathStatus.Missing;
     public bool IsPathOffline => PathStatus == PathStatus.Offline;
-    public bool HasPathWarning => !IsSupportedFolderType || IsPathMissing || IsPathOffline;
+    public bool HasPathWarning => !IsSupportedType || IsPathMissing || IsPathOffline;
 
     public string PathWarningText
     {
         get
         {
-            if (!IsSupportedFolderType)
-                return $"v1.0에서 지원하지 않는 항목 형식입니다 ({Model.Type})";
+            if (!IsSupportedType)
+                return $"지원하지 않는 항목 형식입니다 ({Model.Type})";
             if (IsPathMissing)
-                return "폴더를 찾을 수 없음";
+                return IsAppType ? "응용프로그램을 찾을 수 없음" : "폴더를 찾을 수 없음";
             if (IsPathOffline)
                 return "드라이브 연결 대기 중";
             return string.Empty;
         }
     }
 
-    public string FolderIconGlyph => IsPathMissing ? "\uE7BA" : IsPathOffline ? "\uE753" : "\uE8B7";
+    public string FolderIconGlyph
+    {
+        get
+        {
+            if (IsPathMissing) return "\uE7BA";
+            if (IsPathOffline) return "\uE753";
+            return IsAppType ? "\uE74C" : "\uE8B7";
+        }
+    }
 
     public string ShortcutDisplayText
     {
@@ -105,7 +126,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     {
         get
         {
-            if (!IsSupportedFolderType)
+            if (!IsSupportedType)
                 return "지원하지 않는 형식입니다.";
             if (IsConflict)
                 return "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다. 재시도하거나 다른 키를 지정해 주세요.";
@@ -158,7 +179,7 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     private void UpdateInitialHotkeyStatus()
     {
         var combo = Model.ToKeyCombination();
-        if (!IsSupportedFolderType || !Enabled)
+        if (!IsSupportedType || !Enabled)
             HotkeyStatus = HotkeyStatus.Disabled;
         else if (combo is null)
             HotkeyStatus = HotkeyStatus.NoHotkey;

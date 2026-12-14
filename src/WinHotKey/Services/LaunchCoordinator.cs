@@ -12,6 +12,7 @@ public sealed class LaunchCoordinator : IDisposable
     private const int SlowLaunchNotifyMs = 1500;
 
     private readonly IFolderLaunchStrategy _newWindowStrategy;
+    private readonly IFolderLaunchStrategy _appLaunchStrategy;
     private readonly Dispatcher _dispatcher;
     private readonly LoggingService _logger;
     private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
@@ -24,10 +25,12 @@ public sealed class LaunchCoordinator : IDisposable
 
     public LaunchCoordinator(
         IFolderLaunchStrategy newWindowStrategy,
+        IFolderLaunchStrategy appLaunchStrategy,
         Dispatcher dispatcher,
         LoggingService logger)
     {
         _newWindowStrategy = newWindowStrategy;
+        _appLaunchStrategy = appLaunchStrategy;
         _dispatcher = dispatcher;
         _logger = logger;
     }
@@ -39,7 +42,7 @@ public sealed class LaunchCoordinator : IDisposable
     public void Launch(HotkeyItemModel item, long? triggerTimestamp = null)
     {
         if (_disposed) return;
-        if (!item.IsSupportedFolderType) return;
+        if (!item.IsSupportedType) return;
         if (!_inFlight.TryAdd(item.Id, 0)) return;
 
         if (!_concurrencyLimit.Wait(0))
@@ -49,7 +52,9 @@ public sealed class LaunchCoordinator : IDisposable
             return;
         }
 
-        var expandedPath = PathNormalizer.Expand(item.TargetPath);
+        var expandedPath = item.IsAppsFolderTarget
+            ? item.TargetPath.Trim()
+            : PathNormalizer.Expand(item.TargetPath);
         var strategy = ResolveStrategy(item);
 
         var thread = new Thread(() =>
@@ -107,7 +112,10 @@ public sealed class LaunchCoordinator : IDisposable
 
     private IFolderLaunchStrategy ResolveStrategy(HotkeyItemModel item)
     {
-        // v1.0은 newWindow 외 모든 값도 newWindow 전략으로 처리 (v1.1에서 FocusExisting 분기 추가)
+        if (item.IsAppType)
+            return _appLaunchStrategy;
+
+        // 폴더는 v1.0에서 newWindow 전략 사용 (v1.1에서 FocusExisting 분기 추가)
         return _newWindowStrategy;
     }
 

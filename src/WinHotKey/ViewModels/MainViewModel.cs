@@ -21,15 +21,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ConfigService _configService;
     private readonly StartupService _startupService;
     private readonly TrayIconService _trayService;
+    private readonly InstalledAppsService _installedAppsService;
     private readonly IDropPathInspector _dropInspector;
     private readonly LoggingService _logger;
     private readonly RecordingSession _recordingSession = new();
     private readonly DispatcherTimer _recordingTimer;
 
+    private IReadOnlyList<InstalledAppInfo> _allInstalledApps = [];
     private bool _suppressStartAtLoginCallback;
     private bool _disposed;
 
     public ObservableCollection<HotkeyItemViewModel> Items { get; } = [];
+    public ObservableCollection<InstalledAppInfo> FilteredInstalledApps { get; } = [];
+
+    [ObservableProperty]
+    private string _appSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private bool _isLoadingInstalledApps;
+
+    [ObservableProperty]
+    private string _installedAppsStatusText = "불러오는 중...";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
@@ -44,6 +56,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
     [NotifyCanExecuteChangedFor(nameof(AddFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddAppFileCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     private bool _isReadOnly;
 
@@ -87,7 +100,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string AppVersionText => "WinHotKey 1.0";
 
     public Func<string?>? BrowseFolderDialogHandler { get; set; }
-    public Func<string, string, IEnumerable<HotkeyItemModel>, Guid, (string Name, string Path)?>? EditItemDialogHandler { get; set; }
+    public Func<string?>? BrowseAppFileDialogHandler { get; set; }
+    public Func<string, string, bool, IEnumerable<HotkeyItemModel>, Guid, (string Name, string Path)?>? EditItemDialogHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
 
@@ -99,6 +113,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ConfigService configService,
         StartupService startupService,
         TrayIconService trayService,
+        InstalledAppsService installedAppsService,
         IDropPathInspector dropInspector,
         LoggingService logger)
     {
@@ -109,6 +124,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _configService = configService;
         _startupService = startupService;
         _trayService = trayService;
+        _installedAppsService = installedAppsService;
         _dropInspector = dropInspector;
         _logger = logger;
 
@@ -122,7 +138,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         foreach (var model in _config.Items)
         {
-            Items.Add(new HotkeyItemViewModel(model, OnItemEnabledToggled));
+            var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
+            Items.Add(vm);
+            if (vm.IsAppType && !model.IsAppsFolderTarget)
+                LoadFileIconAsync(vm);
         }
 
         _recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(RecordingTimeoutSeconds) };
@@ -133,8 +152,138 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.SlowLaunchDetected += OnSlowLaunchDetected;
         _launchCoordinator.LaunchSucceeded += OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed += OnLaunchFailed;
+        _installedAppsService.AppsCacheUpdated += OnInstalledAppsCacheUpdated;
 
         UpdateActiveCountSummary();
+    }
+
+    partial void OnAppSearchQueryChanged(string value)
+    {
+        RebuildFilteredInstalledApps();
+    }
+
+    public async Task LoadInstalledAppsAsync(bool forceRefresh = false)
+    {
+        if (IsLoadingInstalledApps) return;
+
+        IsLoadingInstalledApps = true;
+        InstalledAppsStatusText = "설치된 앱을 검색하는 중...";
+        try
+        {
+            var apps = await _installedAppsService.GetInstalledAppsAsync(forceRefresh);
+            _allInstalledApps = apps;
+            RebuildFilteredInstalledApps();
+            HydrateRegisteredAppIcons();
+        }
+        finally
+        {
+            IsLoadingInstalledApps = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshInstalledAppsAsync()
+    {
+        await LoadInstalledAppsAsync(forceRefresh: true);
+    }
+
+    public void AddInstalledApp(InstalledAppInfo app)
+    {
+        if (IsReadOnly) return;
+
+        CancelActiveRecordingIfAny();
+
+        var existing = Items.FirstOrDefault(x =>
+            x.IsAppType && string.Equals(x.TargetPath, app.TargetPath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            SelectedItem = existing;
+            ScrollToItemHandler?.Invoke(existing);
+            SetInlineFeedback($"이미 등록된 응용프로그램입니다 ('{existing.Name}').", isError: true);
+            return;
+        }
+
+        var model = new HotkeyItemModel
+        {
+            Id = Guid.NewGuid(),
+            Name = app.Name,
+            Type = HotkeyItemModel.TypeApp,
+            TargetPath = app.TargetPath,
+            Enabled = true,
+        };
+        _config.Items.Add(model);
+
+        var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled)
+        {
+            AppIcon = app.Icon,
+            PathStatus = PathStatus.Ok,
+        };
+        Items.Add(vm);
+        SelectedItem = vm;
+        ScrollToItemHandler?.Invoke(vm);
+
+        _configService.RequestSave(_config);
+        UpdateActiveCountSummary();
+        SetInlineFeedback($"'{vm.Name}' 앱을 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+    }
+
+    private void RebuildFilteredInstalledApps()
+    {
+        FilteredInstalledApps.Clear();
+        foreach (var app in _allInstalledApps)
+        {
+            if (AppSearchMatcher.IsMatch(app.Name, AppSearchQuery))
+                FilteredInstalledApps.Add(app);
+        }
+
+        if (_allInstalledApps.Count == 0)
+        {
+            InstalledAppsStatusText = "감지된 앱이 없습니다.";
+        }
+        else if (string.IsNullOrWhiteSpace(AppSearchQuery))
+        {
+            InstalledAppsStatusText = $"총 {_allInstalledApps.Count}개";
+        }
+        else
+        {
+            InstalledAppsStatusText = $"검색 결과 {FilteredInstalledApps.Count}개 / {_allInstalledApps.Count}개";
+        }
+    }
+
+    private void HydrateRegisteredAppIcons()
+    {
+        foreach (var item in Items)
+        {
+            if (!item.IsAppType) continue;
+            if (item.Model.IsAppsFolderTarget)
+            {
+                var info = _installedAppsService.FindByTargetPath(item.TargetPath);
+                if (info?.Icon is not null)
+                    item.AppIcon = info.Icon;
+            }
+            else if (item.AppIcon is null)
+            {
+                LoadFileIconAsync(item);
+            }
+        }
+    }
+
+    private void LoadFileIconAsync(HotkeyItemViewModel item)
+    {
+        var expanded = PathNormalizer.Expand(item.TargetPath);
+        _ = Task.Run(() => InstalledAppsService.ExtractAssociatedFileIcon(expanded))
+            .ContinueWith(
+                t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion && t.Result is not null)
+                        Application.Current?.Dispatcher.BeginInvoke(() => item.AppIcon = t.Result);
+                },
+                TaskScheduler.Default);
+    }
+
+    private void OnInstalledAppsCacheUpdated()
+    {
+        Application.Current?.Dispatcher.BeginInvoke(HydrateRegisteredAppIcons);
     }
 
     public IReadOnlyList<HotkeyItemModel> GetModelSnapshot() => _config.Items.ToList();
@@ -216,7 +365,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void HandleHotkeyTriggered(Guid itemId, long triggerTimestamp)
     {
         var vm = Items.FirstOrDefault(x => x.Id == itemId);
-        if (vm is null || !vm.Enabled || !vm.IsSupportedFolderType)
+        if (vm is null || !vm.Enabled || !vm.IsSupportedType)
             return;
 
         _launchCoordinator.Launch(vm.Model, triggerTimestamp);
@@ -275,6 +424,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AddOrHighlightFolder(selectedPath);
     }
 
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void AddAppFile()
+    {
+        CancelActiveRecordingIfAny();
+        var selectedFile = BrowseAppFileDialogHandler?.Invoke();
+        if (string.IsNullOrWhiteSpace(selectedFile))
+            return;
+
+        AddOrHighlightAppFile(selectedFile);
+    }
+
     [RelayCommand(CanExecute = nameof(CanRemoveSelected))]
     private void RemoveSelected()
     {
@@ -300,13 +460,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void EditItem(HotkeyItemViewModel? item)
     {
-        if (item is null || IsReadOnly || !item.IsSupportedFolderType) return;
+        if (item is null || IsReadOnly || !item.IsSupportedType) return;
 
         CancelActiveRecordingIfAny();
-        var edited = EditItemDialogHandler?.Invoke(item.Name, item.TargetPath, _config.Items, item.Id);
+        var edited = EditItemDialogHandler?.Invoke(item.Name, item.TargetPath, item.IsAppType, _config.Items, item.Id);
         if (edited is null) return;
 
         item.UpdateNameAndPath(edited.Value.Name, edited.Value.Path);
+        if (item.IsAppType)
+        {
+            if (item.Model.IsAppsFolderTarget)
+                item.AppIcon = _installedAppsService.FindByTargetPath(item.TargetPath)?.Icon;
+            else
+                LoadFileIconAsync(item);
+        }
         _pathHealthService.Recheck(item.Model);
         _configService.RequestSave(_config);
         SetInlineFeedback($"'{item.Name}' 항목을 수정했습니다.", isError: false);
@@ -379,7 +546,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 Id = Guid.NewGuid(),
                 Name = PathNormalizer.GetDefaultDisplayName(folder),
-                Type = "folder",
+                Type = HotkeyItemModel.TypeFolder,
                 TargetPath = folder,
                 Enabled = true,
             };
@@ -390,6 +557,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _pathHealthService.Recheck(model);
         }
 
+        foreach (var appPath in result.AppsToAdd)
+        {
+            var model = new HotkeyItemModel
+            {
+                Id = Guid.NewGuid(),
+                Name = Path.GetFileNameWithoutExtension(appPath),
+                Type = HotkeyItemModel.TypeApp,
+                TargetPath = appPath,
+                Enabled = true,
+            };
+            _config.Items.Add(model);
+            var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
+            Items.Add(vm);
+            LoadFileIconAsync(vm);
+            firstAdded ??= vm;
+            _pathHealthService.Recheck(model);
+        }
+
+        var totalAdded = result.FoldersToAdd.Count + result.AppsToAdd.Count;
         if (firstAdded is not null)
         {
             SelectedItem = firstAdded;
@@ -409,19 +595,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var parts = new List<string>();
         if (result.FoldersToAdd.Count > 0)
-            parts.Add($"{result.FoldersToAdd.Count}개 폴더를 추가했습니다.");
-        if (result.DuplicateItemIds.Count > 0)
-            parts.Add("이미 등록된 폴더입니다.");
-        if (result.UnsupportedCount > 0)
-            parts.Add("v1.0은 폴더만 지원합니다.");
+            parts.Add($"{result.FoldersToAdd.Count}개 폴더");
+        if (result.AppsToAdd.Count > 0)
+            parts.Add($"{result.AppsToAdd.Count}개 응용프로그램");
 
+        var messageParts = new List<string>();
         if (parts.Count > 0)
-            SetInlineFeedback(string.Join(" ", parts), isError: result.FoldersToAdd.Count == 0);
+            messageParts.Add($"{string.Join(", ", parts)}을(를) 추가했습니다.");
+        if (result.DuplicateItemIds.Count > 0)
+            messageParts.Add("이미 등록된 대상입니다.");
+        if (result.UnsupportedCount > 0)
+            messageParts.Add("폴더 또는 실행 파일(.exe/.lnk)만 지원합니다.");
+
+        if (messageParts.Count > 0)
+            SetInlineFeedback(string.Join(" ", messageParts), isError: totalAdded == 0);
     }
 
     public void BeginRecording(HotkeyItemViewModel item)
     {
-        if (IsReadOnly || !item.IsSupportedFolderType)
+        if (IsReadOnly || !item.IsSupportedType)
             return;
 
         if (_recordingSession.State != RecordingState.Idle)
@@ -624,6 +816,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SetInlineFeedback($"'{vm.Name}' 폴더를 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
     }
 
+    private void AddOrHighlightAppFile(string filePath)
+    {
+        var norm = PathNormalizer.Normalize(filePath);
+        var existing = Items.FirstOrDefault(x =>
+            !x.Model.IsAppsFolderTarget && PathNormalizer.AreEqual(x.TargetPath, norm));
+        if (existing is not null)
+        {
+            SelectedItem = existing;
+            ScrollToItemHandler?.Invoke(existing);
+            SetInlineFeedback($"이미 등록된 응용프로그램입니다 ('{existing.Name}').", isError: true);
+            return;
+        }
+
+        var displayName = Path.GetFileNameWithoutExtension(norm);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = PathNormalizer.GetDefaultDisplayName(norm);
+
+        var model = new HotkeyItemModel
+        {
+            Id = Guid.NewGuid(),
+            Name = displayName,
+            Type = HotkeyItemModel.TypeApp,
+            TargetPath = norm,
+            Enabled = true,
+        };
+        _config.Items.Add(model);
+
+        var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
+        Items.Add(vm);
+        LoadFileIconAsync(vm);
+        SelectedItem = vm;
+        ScrollToItemHandler?.Invoke(vm);
+
+        _pathHealthService.Recheck(model);
+        _configService.RequestSave(_config);
+        UpdateActiveCountSummary();
+        SetInlineFeedback($"'{vm.Name}' 프로그램을 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+    }
+
     private void OnItemEnabledToggled(HotkeyItemViewModel item)
     {
         if (IsReadOnly)
@@ -641,7 +872,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var map = new Dictionary<Guid, KeyCombination>();
         foreach (var item in Items)
         {
-            if (!item.Enabled || !item.IsSupportedFolderType) continue;
+            if (!item.Enabled || !item.IsSupportedType) continue;
             var combo = item.Model.ToKeyCombination();
             if (combo is not null)
                 map[item.Id] = combo;
@@ -654,7 +885,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var failedSet = failedIds.ToHashSet();
         foreach (var item in Items)
         {
-            if (!item.IsSupportedFolderType || !item.Enabled)
+            if (!item.IsSupportedType || !item.Enabled)
             {
                 item.HotkeyStatus = HotkeyStatus.Disabled;
             }
@@ -676,7 +907,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateSingleItemStatusWithoutOs(HotkeyItemViewModel item)
     {
-        if (!item.IsSupportedFolderType || !item.Enabled)
+        if (!item.IsSupportedType || !item.Enabled)
             item.HotkeyStatus = HotkeyStatus.Disabled;
         else if (item.Model.ToKeyCombination() is null)
             item.HotkeyStatus = HotkeyStatus.NoHotkey;
@@ -705,7 +936,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var item in Items)
         {
-            if (PathNormalizer.AreEqual(item.TargetPath, normalizedPath))
+            var matched = item.Model.IsAppsFolderTarget
+                ? string.Equals(item.TargetPath, normalizedPath, StringComparison.OrdinalIgnoreCase)
+                : PathNormalizer.AreEqual(item.TargetPath, normalizedPath);
+
+            if (matched)
             {
                 if (item.PathStatus != status)
                 {
@@ -732,9 +967,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnLaunchFailed(HotkeyItemModel model, LaunchResult result)
     {
+        var title = model.IsAppType ? "응용프로그램 실행 실패" : "폴더 열기 실패";
+        var targetLabel = model.IsAppType ? "응용프로그램" : "폴더";
         _trayService.ShowBalloon(
-            "폴더 열기 실패",
-            $"'{model.Name}' 폴더를 열지 못했습니다. ({result.ErrorMessage ?? "경로를 확인하세요"})",
+            title,
+            $"'{model.Name}' {targetLabel}을(를) 실행하지 못했습니다. ({result.ErrorMessage ?? "대상을 확인하세요"})",
             isWarning: true);
 
         _pathHealthService.Recheck(model);
@@ -772,5 +1009,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.SlowLaunchDetected -= OnSlowLaunchDetected;
         _launchCoordinator.LaunchSucceeded -= OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed -= OnLaunchFailed;
+        _installedAppsService.AppsCacheUpdated -= OnInstalledAppsCacheUpdated;
     }
 }

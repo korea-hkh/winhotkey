@@ -88,7 +88,7 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.Add(openSettings);
 
         var entries = _quickOpenProvider()
-            .Where(x => x.Item.IsSupportedFolderType && x.PathStatus != PathStatus.Missing)
+            .Where(x => x.Item.IsSupportedType && x.PathStatus != PathStatus.Missing)
             .ToList();
 
         if (entries.Count > 0)

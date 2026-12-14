@@ -265,27 +265,41 @@
                                               Margin="0,0,10,0"
                                               AutomationProperties.Name="항목 활성화" />
 
-                                    <!-- 2. 폴더/상태 아이콘 -->
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding FolderIconGlyph}"
-                                               FontFamily="Segoe MDL2 Assets"
-                                               FontSize="18"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,10,0">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#E8A838" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPathMissing}" Value="True">
-                                                        <Setter Property="Foreground" Value="#D13438" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsPathOffline}" Value="True">
-                                                        <Setter Property="Foreground" Value="#8A8A8A" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                    <!-- 2. 폴더 또는 실제 앱 아이콘 -->
+                                    <Grid Grid.Column="1"
+                                          Width="22"
+                                          Height="22"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,10,0">
+                                        <Image Source="{Binding AppIcon}"
+                                               Width="20"
+                                               Height="20"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               Visibility="{Binding HasAppIcon, Converter={StaticResource BoolToVis}}" />
+                                        <TextBlock Text="{Binding FolderIconGlyph}"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="18"
+                                                   VerticalAlignment="Center"
+                                                   HorizontalAlignment="Center"
+                                                   Visibility="{Binding ShowGlyphIcon, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#E8A838" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAppType}" Value="True">
+                                                            <Setter Property="Foreground" Value="#0078D4" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsPathMissing}" Value="True">
+                                                            <Setter Property="Foreground" Value="#D13438" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsPathOffline}" Value="True">
+                                                            <Setter Property="Foreground" Value="#8A8A8A" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
 
                                     <!-- 3. 폴더 이름 + 경고 보조 문구 (경로 툴팁) -->
                                     <StackPanel Grid.Column="2"
@@ -366,7 +380,7 @@
                                    Opacity="0.35"
                                    HorizontalAlignment="Center"
                                    Margin="0,0,0,8" />
-                        <TextBlock Text="폴더를 여기에 끌어다 놓거나 아래 '+' 버튼으로 추가하세요"
+                        <TextBlock Text="폴더·실행 파일(.exe)을 끌어다 놓거나 아래 '+' 버튼으로 추가하세요"
                                    FontSize="13"
                                    Opacity="0.6"
                                    HorizontalAlignment="Center" />
@@ -376,7 +390,7 @@
 
             <!-- 안내 문구 및 인라인 피드백 -->
             <StackPanel Grid.Row="2" Margin="2,8,2,8">
-                <TextBlock Text="권장: Ctrl+Alt+문자/숫자 · 폴더를 창에 끌어다 놓아 빠르게 추가할 수 있습니다."
+                <TextBlock Text="권장: Ctrl+Alt+문자/숫자 · 폴더나 실행 파일(.exe/.lnk)을 끌어다 놓거나 '+'로 추가하세요."
                            FontSize="11.5"
                            Opacity="0.72" />
                 <TextBlock Text="{Binding InlineFeedback}"
@@ -406,16 +420,18 @@
             <!-- 하단 [+][-] 액션 버튼 및 상태 요약 -->
             <DockPanel Grid.Row="3">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Content="+"
+                    <Button x:Name="AddButton"
+                            Content="+"
                             Width="34"
                             Height="30"
                             FontSize="16"
                             FontWeight="SemiBold"
                             Padding="0"
                             Margin="0,0,4,0"
-                            ToolTip="폴더 추가"
-                            Command="{Binding AddFolderCommand}"
-                            AutomationProperties.Name="폴더 추가" />
+                            ToolTip="폴더 또는 설치된 응용프로그램 추가"
+                            IsEnabled="{Binding CanEdit}"
+                            Click="OnAddButtonClick"
+                            AutomationProperties.Name="폴더 또는 응용프로그램 추가" />
                     <Button Content="−"
                             Width="34"
                             Height="30"
@@ -425,6 +441,208 @@
                             ToolTip="선택 항목 삭제"
                             Command="{Binding RemoveSelectedCommand}"
                             AutomationProperties.Name="선택 항목 삭제" />
+
+                    <!-- '+' 클릭 시 열리는 폴더 선택 + 설치된 응용프로그램 5개 스크롤 드롭다운 팝업 -->
+                    <Popup x:Name="AddMenuPopup"
+                           PlacementTarget="{Binding ElementName=AddButton}"
+                           Placement="Top"
+                           VerticalOffset="-6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           Opened="OnAddMenuPopupOpened">
+                        <Border x:Name="AddMenuPopupBorder"
+                                Width="330"
+                                CornerRadius="8"
+                                BorderThickness="1"
+                                BorderBrush="#55808080"
+                                Padding="10">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.28" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <!-- 1. 폴더 찾아보기 & 프로그램 파일(.exe) 직접 찾아보기 -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0"
+                                            HorizontalContentAlignment="Left"
+                                            Padding="9,7"
+                                            Click="OnBrowseFolderFromPopupClick"
+                                            AutomationProperties.Name="폴더 찾아보기">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8B7;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="14"
+                                                       Foreground="#E8A838"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,6,0" />
+                                            <TextBlock Text="폴더 찾아보기..."
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Grid.Column="2"
+                                            HorizontalContentAlignment="Left"
+                                            Padding="9,7"
+                                            ToolTip="목록에 없는 포터블 프로그램(.exe/.lnk) 직접 선택"
+                                            Click="OnBrowseAppFileFromPopupClick"
+                                            AutomationProperties.Name="프로그램 파일 직접 찾아보기">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE74C;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="14"
+                                                       Foreground="#0078D4"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,6,0" />
+                                            <TextBlock Text="프로그램(.exe)..."
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+
+                                <Border Height="1" Background="#28808080" Margin="0,9,0,8" />
+
+                                <!-- 2. 설치된 응용프로그램 헤더 + 새로고침 -->
+                                <DockPanel Margin="2,0,2,6">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="&#xE72C;"
+                                            FontFamily="Segoe MDL2 Assets"
+                                            FontSize="12"
+                                            Padding="6,3"
+                                            ToolTip="설치된 앱 목록 새로고침"
+                                            Command="{Binding RefreshInstalledAppsCommand}"
+                                            AutomationProperties.Name="설치된 앱 목록 새로고침" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="설치된 응용프로그램"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding InstalledAppsStatusText}"
+                                                   FontSize="11"
+                                                   Opacity="0.65"
+                                                   VerticalAlignment="Center"
+                                                   Margin="8,0,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- 3. 앱 이름 / 초성 검색창 -->
+                                <Grid Margin="0,0,0,6">
+                                    <TextBox x:Name="AppSearchTextBox"
+                                             Text="{Binding AppSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                             Padding="26,5,8,5"
+                                             FontSize="12.5"
+                                             PreviewKeyDown="OnAppSearchPreviewKeyDown"
+                                             AutomationProperties.Name="설치된 응용프로그램 검색" />
+                                    <TextBlock Text="&#xE721;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="12"
+                                               Opacity="0.6"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Left"
+                                               Margin="9,0,0,0"
+                                               IsHitTestVisible="False" />
+                                    <TextBlock Text="앱 이름 또는 초성 검색 (예: 계산기, ㄱㅅㄱ)"
+                                               FontSize="12"
+                                               Opacity="0.48"
+                                               VerticalAlignment="Center"
+                                               Margin="28,0,8,0"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=AppSearchTextBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+
+                                <!-- 4. 5개 항목 표시 + 우측 상하 스크롤 리스트 -->
+                                <Border BorderBrush="#33808080"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        ClipToBounds="True">
+                                    <Grid>
+                                        <ListBox x:Name="InstalledAppsListBox"
+                                                 ItemsSource="{Binding FilteredInstalledApps}"
+                                                 Height="182"
+                                                 BorderThickness="0"
+                                                 Background="Transparent"
+                                                 HorizontalContentAlignment="Stretch"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ScrollViewer.VerticalScrollBarVisibility="Visible"
+                                                 ScrollViewer.CanContentScroll="True"
+                                                 PreviewKeyDown="OnInstalledAppsListKeyDown"
+                                                 AutomationProperties.Name="설치된 응용프로그램 목록">
+                                            <ListBox.ItemContainerStyle>
+                                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                    <Setter Property="Height" Value="36" />
+                                                    <Setter Property="Padding" Value="8,0" />
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                                                    <Setter Property="Cursor" Value="Hand" />
+                                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnInstalledAppItemClick" />
+                                                </Style>
+                                            </ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="26" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Image Grid.Column="0"
+                                                               Source="{Binding Icon}"
+                                                               Width="20"
+                                                               Height="20"
+                                                               HorizontalAlignment="Left"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding Name}"
+                                                                   FontSize="12.5"
+                                                                   VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Name}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+
+                                        <TextBlock Text="검색 결과가 없습니다."
+                                                   FontSize="12"
+                                                   Opacity="0.6"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding FilteredInstalledApps.Count}" Value="0" />
+                                                                <Condition Binding="{Binding IsLoadingInstalledApps}" Value="False" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                 </StackPanel>
 
                 <TextBlock DockPanel.Dock="Right"

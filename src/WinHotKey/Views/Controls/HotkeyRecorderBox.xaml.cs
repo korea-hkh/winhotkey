@@ -24,7 +24,7 @@ public partial class HotkeyRecorderBox : UserControl
     {
         var vm = FindMainViewModel();
         var item = ItemVm;
-        if (vm is null || item is null || vm.IsReadOnly || !item.IsSupportedFolderType)
+        if (vm is null || item is null || vm.IsReadOnly || !item.IsSupportedType)
             return;
 
         Focus();
@@ -43,7 +43,7 @@ public partial class HotkeyRecorderBox : UserControl
         // 키보드 접근성: 녹화 중이 아닐 때 Enter 또는 Space로 녹화 시작
         if (!item.IsRecording)
         {
-            if (e.Key is Key.Enter or Key.Space && !vm.IsReadOnly && item.IsSupportedFolderType)
+            if (e.Key is Key.Enter or Key.Space && !vm.IsReadOnly && item.IsSupportedType)
             {
                 vm.BeginRecording(item);
                 e.Handled = true;

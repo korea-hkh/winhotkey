@@ -39,8 +39,25 @@ public sealed class HotkeyItemModel
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    public bool IsSupportedFolderType =>
-        string.Equals(Type, "folder", StringComparison.OrdinalIgnoreCase);
+    public const string TypeFolder = "folder";
+    public const string TypeApp = "app";
+    public const string AppsFolderPrefix = @"shell:AppsFolder\";
+
+    public bool IsFolderType =>
+        string.Equals(Type, TypeFolder, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsAppType =>
+        string.Equals(Type, TypeApp, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsSupportedType => IsFolderType || IsAppType;
+
+    public bool IsSupportedFolderType => IsFolderType;
+
+    public bool IsAppsFolderTarget =>
+        IsAppType && TargetPath.StartsWith(AppsFolderPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public string? GetAppUserModelId() =>
+        IsAppsFolderTarget ? TargetPath[AppsFolderPrefix.Length..] : null;
 
     public KeyCombination? ToKeyCombination()
     {
