@@ -10,7 +10,12 @@ public partial class EditItemDialog : Window
 {
     private readonly IEnumerable<HotkeyItemModel> _allItems;
     private readonly Guid _editingId;
-    private readonly bool _isApp;
+    private readonly string _itemType;
+    private readonly bool _isAddUrlMode;
+    private readonly bool _focusPathField;
+
+    private bool IsApp => string.Equals(_itemType, HotkeyItemModel.TypeApp, StringComparison.OrdinalIgnoreCase);
+    private bool IsUrl => string.Equals(_itemType, HotkeyItemModel.TypeUrl, StringComparison.OrdinalIgnoreCase);
 
     public string ResultName { get; private set; } = string.Empty;
     public string ResultPath { get; private set; } = string.Empty;
@@ -19,17 +24,29 @@ public partial class EditItemDialog : Window
     public EditItemDialog(
         string currentName,
         string currentPath,
-        bool isApp,
+        string itemType,
         string? currentLaunchMode,
         IEnumerable<HotkeyItemModel> allItems,
-        Guid editingId)
+        Guid editingId,
+        bool isAddUrlMode = false,
+        bool focusPathField = false)
     {
         InitializeComponent();
-        _isApp = isApp;
+        _itemType = itemType;
+        _isAddUrlMode = isAddUrlMode;
+        _focusPathField = focusPathField;
         _allItems = allItems;
         _editingId = editingId;
 
-        if (_isApp)
+        if (IsUrl)
+        {
+            Title = _isAddUrlMode ? "웹사이트(URL) 추가" : "웹사이트(URL) 편집";
+            PathLabelTextBlock.Text = "웹사이트 주소 (예: https://naver.com 또는 github.com)";
+            BrowseButton.Visibility = Visibility.Collapsed;
+            LaunchModeLabel.Visibility = Visibility.Collapsed;
+            LaunchModeComboBox.Visibility = Visibility.Collapsed;
+        }
+        else if (IsApp)
         {
             Title = "응용프로그램 편집";
             PathLabelTextBlock.Text = "응용프로그램 경로 또는 앱 식별자 (shell:AppsFolder\\...)";
@@ -40,14 +57,17 @@ public partial class EditItemDialog : Window
         SelectLaunchMode(currentLaunchMode);
         Loaded += (_, _) =>
         {
-            NameTextBox.Focus();
-            NameTextBox.SelectAll();
+            var focusTarget = (_isAddUrlMode || _focusPathField) ? PathTextBox : NameTextBox;
+            focusTarget.Focus();
+            focusTarget.SelectAll();
         };
     }
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
     {
-        if (_isApp)
+        if (IsUrl) return;
+
+        if (IsApp)
         {
             var fileDialog = new OpenFileDialog
             {
@@ -90,9 +110,38 @@ public partial class EditItemDialog : Window
         var name = NameTextBox.Text.Trim();
         var path = PathTextBox.Text.Trim();
 
+        if (IsUrl)
+        {
+            if (!UrlNormalizer.TryNormalize(path, out var safeUrl, out var urlError))
+            {
+                ShowError(urlError ?? "올바른 웹사이트 주소를 입력해 주세요.");
+                return;
+            }
+
+            path = safeUrl;
+            if (string.IsNullOrWhiteSpace(name))
+                name = UrlNormalizer.GetDefaultDisplayName(safeUrl);
+
+            foreach (var other in _allItems)
+            {
+                if (other.Id == _editingId) continue;
+                if (other.IsUrlType && UrlNormalizer.AreEqual(other.TargetPath, safeUrl))
+                {
+                    ShowError($"이미 등록된 웹사이트입니다 ('{other.Name}').");
+                    return;
+                }
+            }
+
+            ResultName = name;
+            ResultPath = path;
+            ResultLaunchMode = null;
+            DialogResult = true;
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(path))
         {
-            ShowError(_isApp ? "응용프로그램 경로를 입력해 주세요." : "폴더 경로를 입력해 주세요.");
+            ShowError(IsApp ? "응용프로그램 경로를 입력해 주세요." : "폴더 경로를 입력해 주세요.");
             return;
         }
 
@@ -104,9 +153,9 @@ public partial class EditItemDialog : Window
         {
             if (other.Id == _editingId) continue;
 
-            var isDup = _isApp && path.StartsWith(HotkeyItemModel.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase)
+            var isDup = IsApp && path.StartsWith(HotkeyItemModel.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase)
                 ? string.Equals(other.TargetPath, path, StringComparison.OrdinalIgnoreCase)
-                : PathNormalizer.AreEqual(other.TargetPath, path);
+                : !other.IsUrlType && PathNormalizer.AreEqual(other.TargetPath, path);
 
             if (isDup)
             {

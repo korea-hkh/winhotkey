@@ -39,20 +39,21 @@
                      Grid.Column="0"
                      Margin="0,0,8,0"
                      AutomationProperties.Name="폴더 경로" />
-            <Button Grid.Column="1"
+            <Button x:Name="BrowseButton"
+                    Grid.Column="1"
                     Content="찾아보기..."
                     Padding="12,5"
                     Click="OnBrowseClick" />
         </Grid>
 
-        <TextBlock Grid.Row="4" Text="단축키 실행 동작 (F-11)" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock x:Name="LaunchModeLabel" Grid.Row="4" Text="창이 이미 열려 있을 때" FontWeight="SemiBold" Margin="0,0,0,6" />
         <ComboBox x:Name="LaunchModeComboBox"
                   Grid.Row="5"
                   Margin="0,0,0,10"
-                  AutomationProperties.Name="단축키 실행 동작">
-            <ComboBoxItem Tag="" Content="전역 기본값 따름" />
-            <ComboBoxItem Tag="focusExisting" Content="중복 방지 — 열린 창으로 이동 (실행 중인 .exe 앱은 최소화 토글)" />
-            <ComboBoxItem Tag="newWindow" Content="새 창 중복 허용 (항상 새로 열기)" />
+                  AutomationProperties.Name="창이 이미 열려 있을 때 동작">
+            <ComboBoxItem Tag="" Content="기본 설정 따름 (왼쪽 '새 창 중복 허용' 설정 사용)" />
+            <ComboBoxItem Tag="focusExisting" Content="열려 있는 창으로 바로 이동 (새 창 안 열림)" />
+            <ComboBoxItem Tag="newWindow" Content="항상 새 창으로 하나 더 열기" />
         </ComboBox>
 
         <TextBlock x:Name="ErrorTextBlock"

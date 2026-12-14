@@ -48,6 +48,7 @@ public sealed class HotkeyItemModel
 
     public const string TypeFolder = "folder";
     public const string TypeApp = "app";
+    public const string TypeUrl = "url";
     public const string AppsFolderPrefix = @"shell:AppsFolder\";
 
     [JsonIgnore]
@@ -59,7 +60,11 @@ public sealed class HotkeyItemModel
         string.Equals(Type, TypeApp, StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
-    public bool IsSupportedType => IsFolderType || IsAppType;
+    public bool IsUrlType =>
+        string.Equals(Type, TypeUrl, StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsSupportedType => IsFolderType || IsAppType || IsUrlType;
 
     [JsonIgnore]
     public bool IsSupportedFolderType => IsFolderType;

@@ -59,6 +59,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(CanEdit))]
     [NotifyCanExecuteChangedFor(nameof(AddFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(AddAppFileCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddUrlCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     private bool _isReadOnly;
 
@@ -111,7 +112,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public Func<string?>? BrowseFolderDialogHandler { get; set; }
     public Func<string?>? BrowseAppFileDialogHandler { get; set; }
-    public Func<string, string, bool, string?, IEnumerable<HotkeyItemModel>, Guid, (string Name, string Path, string? LaunchMode)?>? EditItemDialogHandler { get; set; }
+    public Func<IEnumerable<HotkeyItemModel>, (string Name, string Url)?>? AddUrlDialogHandler { get; set; }
+    public Func<string, string, string, string?, IEnumerable<HotkeyItemModel>, Guid, bool, (string Name, string Path, string? LaunchMode)?>? EditItemDialogHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
 
@@ -499,6 +501,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AddOrHighlightAppFile(selectedFile);
     }
 
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void AddUrl()
+    {
+        CancelActiveRecordingIfAny();
+        var result = AddUrlDialogHandler?.Invoke(_config.Items);
+        if (result is null)
+            return;
+
+        AddOrHighlightUrl(result.Value.Url, result.Value.Name);
+    }
+
     [RelayCommand(CanExecute = nameof(CanRemoveSelected))]
     private void RemoveSelected()
     {
@@ -524,16 +537,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void EditItem(HotkeyItemViewModel? item)
     {
+        EditItemInternal(item, focusPathField: false);
+    }
+
+    public void HandleItemNameDoubleClick(HotkeyItemViewModel? item)
+    {
+        if (item is null || !item.IsSupportedType) return;
+
+        if (item.IsUrlType)
+        {
+            EditItemInternal(item, focusPathField: true);
+        }
+        else
+        {
+            CancelActiveRecordingIfAny();
+            HandleQuickOpen(item.Model);
+        }
+    }
+
+    private void EditItemInternal(HotkeyItemViewModel? item, bool focusPathField)
+    {
         if (item is null || IsReadOnly || !item.IsSupportedType) return;
 
         CancelActiveRecordingIfAny();
         var edited = EditItemDialogHandler?.Invoke(
             item.Name,
             item.TargetPath,
-            item.IsAppType,
+            item.Model.Type,
             item.Model.LaunchMode,
             _config.Items,
-            item.Id);
+            item.Id,
+            focusPathField);
         if (edited is null) return;
 
         item.UpdateNameAndPath(edited.Value.Name, edited.Value.Path);
@@ -646,7 +680,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _pathHealthService.Recheck(model);
         }
 
-        var totalAdded = result.FoldersToAdd.Count + result.AppsToAdd.Count;
+        foreach (var url in result.UrlsToAdd)
+        {
+            var model = new HotkeyItemModel
+            {
+                Id = Guid.NewGuid(),
+                Name = UrlNormalizer.GetDefaultDisplayName(url),
+                Type = HotkeyItemModel.TypeUrl,
+                TargetPath = url,
+                Enabled = true,
+            };
+            _config.Items.Add(model);
+            var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled) { PathStatus = PathStatus.Ok };
+            Items.Add(vm);
+            firstAdded ??= vm;
+        }
+
+        var totalAdded = result.FoldersToAdd.Count + result.AppsToAdd.Count + result.UrlsToAdd.Count;
         if (firstAdded is not null)
         {
             SelectedItem = firstAdded;
@@ -669,6 +719,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             parts.Add($"{result.FoldersToAdd.Count}개 폴더");
         if (result.AppsToAdd.Count > 0)
             parts.Add($"{result.AppsToAdd.Count}개 응용프로그램");
+        if (result.UrlsToAdd.Count > 0)
+            parts.Add($"{result.UrlsToAdd.Count}개 웹사이트");
 
         var messageParts = new List<string>();
         if (parts.Count > 0)
@@ -676,10 +728,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (result.DuplicateItemIds.Count > 0)
             messageParts.Add("이미 등록된 대상입니다.");
         if (result.UnsupportedCount > 0)
-            messageParts.Add("폴더 또는 실행 파일(.exe/.lnk)만 지원합니다.");
+            messageParts.Add("폴더, 실행 파일(.exe/.lnk), 웹사이트(.url)만 지원합니다.");
 
         if (messageParts.Count > 0)
             SetInlineFeedback(string.Join(" ", messageParts), isError: totalAdded == 0);
+    }
+
+    public void HandleDroppedUrlText(string rawText)
+    {
+        if (IsReadOnly)
+        {
+            SetInlineFeedback("읽기 전용 모드에서는 항목을 추가할 수 없습니다.", isError: true);
+            return;
+        }
+
+        if (!UrlNormalizer.TryNormalize(rawText, out var safeUrl, out var error))
+        {
+            SetInlineFeedback(error ?? "올바른 웹사이트 주소가 아닙니다.", isError: true);
+            return;
+        }
+
+        CancelActiveRecordingIfAny();
+        AddOrHighlightUrl(safeUrl, null);
     }
 
     public void BeginRecording(HotkeyItemViewModel item)
@@ -926,6 +996,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SetInlineFeedback($"'{vm.Name}' 프로그램을 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
     }
 
+    private void AddOrHighlightUrl(string rawUrl, string? customName)
+    {
+        if (!UrlNormalizer.TryNormalize(rawUrl, out var safeUrl, out var error))
+        {
+            SetInlineFeedback(error ?? "올바른 웹사이트 주소가 아닙니다.", isError: true);
+            return;
+        }
+
+        var existing = Items.FirstOrDefault(x => x.IsUrlType && UrlNormalizer.AreEqual(x.TargetPath, safeUrl));
+        if (existing is not null)
+        {
+            SelectedItem = existing;
+            ScrollToItemHandler?.Invoke(existing);
+            SetInlineFeedback($"이미 등록된 웹사이트입니다 ('{existing.Name}').", isError: true);
+            return;
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(customName)
+            ? UrlNormalizer.GetDefaultDisplayName(safeUrl)
+            : customName.Trim();
+
+        var model = new HotkeyItemModel
+        {
+            Id = Guid.NewGuid(),
+            Name = displayName,
+            Type = HotkeyItemModel.TypeUrl,
+            TargetPath = safeUrl,
+            Enabled = true,
+        };
+        _config.Items.Add(model);
+
+        var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled) { PathStatus = PathStatus.Ok };
+        Items.Add(vm);
+        SelectedItem = vm;
+        ScrollToItemHandler?.Invoke(vm);
+
+        _configService.RequestSave(_config);
+        UpdateActiveCountSummary();
+        SetInlineFeedback($"'{vm.Name}' 웹사이트를 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+    }
+
     private void OnItemEnabledToggled(HotkeyItemViewModel item)
     {
         if (IsReadOnly)
@@ -1007,9 +1118,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var item in Items)
         {
-            var matched = item.Model.IsAppsFolderTarget
-                ? string.Equals(item.TargetPath, normalizedPath, StringComparison.OrdinalIgnoreCase)
-                : PathNormalizer.AreEqual(item.TargetPath, normalizedPath);
+            var matched = item.IsUrlType
+                ? UrlNormalizer.AreEqual(item.TargetPath, normalizedPath)
+                : item.Model.IsAppsFolderTarget
+                    ? string.Equals(item.TargetPath, normalizedPath, StringComparison.OrdinalIgnoreCase)
+                    : PathNormalizer.AreEqual(item.TargetPath, normalizedPath);
 
             if (matched)
             {
@@ -1039,14 +1152,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var title = item?.Name ?? model.Name;
             var icon = item?.AppIcon;
-            _osdService.Show(title, model.IsAppType, icon, actionKind);
+            _osdService.Show(title, model.Type, icon, actionKind);
         }
     }
 
     private void OnLaunchFailed(HotkeyItemModel model, LaunchResult result)
     {
-        var title = model.IsAppType ? "응용프로그램 실행 실패" : "폴더 열기 실패";
-        var targetLabel = model.IsAppType ? "응용프로그램" : "폴더";
+        var title = model.IsUrlType
+            ? "웹사이트 열기 실패"
+            : model.IsAppType ? "응용프로그램 실행 실패" : "폴더 열기 실패";
+        var targetLabel = model.IsUrlType
+            ? "웹사이트"
+            : model.IsAppType ? "응용프로그램" : "폴더";
         _trayService.ShowBalloon(
             title,
             $"'{model.Name}' {targetLabel}을(를) 실행하지 못했습니다. ({result.ErrorMessage ?? "대상을 확인하세요"})",

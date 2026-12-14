@@ -286,7 +286,11 @@
                                           Width="22"
                                           Height="22"
                                           VerticalAlignment="Center"
-                                          Margin="0,0,10,0">
+                                          Margin="0,0,10,0"
+                                          Background="Transparent"
+                                          Cursor="Hand"
+                                          ToolTip="{Binding NameAreaTooltip}"
+                                          MouseLeftButtonDown="OnItemNameAreaMouseLeftButtonDown">
                                         <Image Source="{Binding AppIcon}"
                                                Width="20"
                                                Height="20"
@@ -305,6 +309,9 @@
                                                         <DataTrigger Binding="{Binding IsAppType}" Value="True">
                                                             <Setter Property="Foreground" Value="#0078D4" />
                                                         </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsUrlType}" Value="True">
+                                                            <Setter Property="Foreground" Value="#10893E" />
+                                                        </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsPathMissing}" Value="True">
                                                             <Setter Property="Foreground" Value="#D13438" />
                                                         </DataTrigger>
@@ -317,15 +324,24 @@
                                         </TextBlock>
                                     </Grid>
 
-                                    <!-- 3. 폴더 이름 + 경고 보조 문구 (경로 툴팁) -->
+                                    <!-- 3. 이름 + URL 세부 주소 / 경고 보조 문구 (더블클릭: URL은 주소 수정, 폴더·앱은 바로 실행) -->
                                     <StackPanel Grid.Column="2"
                                                 VerticalAlignment="Center"
                                                 Margin="0,0,10,0"
-                                                ToolTip="{Binding TargetPath}">
+                                                Background="Transparent"
+                                                Cursor="Hand"
+                                                ToolTip="{Binding NameAreaTooltip}"
+                                                MouseLeftButtonDown="OnItemNameAreaMouseLeftButtonDown">
                                         <TextBlock Text="{Binding Name}"
                                                    FontSize="13"
                                                    FontWeight="Medium"
                                                    TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding TargetPath}"
+                                                   FontSize="11"
+                                                   Opacity="0.72"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,1,0,0"
+                                                   Visibility="{Binding ShowUrlSubtitle, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock Text="{Binding PathWarningText}"
                                                    FontSize="11"
                                                    TextTrimming="CharacterEllipsis"
@@ -396,7 +412,7 @@
                                    Opacity="0.35"
                                    HorizontalAlignment="Center"
                                    Margin="0,0,0,8" />
-                        <TextBlock Text="폴더·실행 파일(.exe)을 끌어다 놓거나 아래 '+' 버튼으로 추가하세요"
+                        <TextBlock Text="폴더·프로그램(.exe)·웹사이트 주소를 끌어다 놓거나 '+' 버튼으로 추가하세요"
                                    FontSize="13"
                                    Opacity="0.6"
                                    HorizontalAlignment="Center" />
@@ -406,7 +422,7 @@
 
             <!-- 안내 문구 및 인라인 피드백 -->
             <StackPanel Grid.Row="2" Margin="2,8,2,8">
-                <TextBlock Text="권장: Ctrl+Alt+문자/숫자 · 폴더나 실행 파일(.exe/.lnk)을 끌어다 놓거나 '+'로 추가하세요."
+                <TextBlock Text="권장: Ctrl+Alt+문자/숫자 · 폴더·실행 파일(.exe)·웹사이트 주소를 끌어다 놓거나 '+'로 추가하세요."
                            FontSize="11.5"
                            Opacity="0.72" />
                 <TextBlock Text="{Binding InlineFeedback}"
@@ -477,51 +493,71 @@
                                 <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.28" />
                             </Border.Effect>
                             <StackPanel>
-                                <!-- 1. 폴더 찾아보기 & 프로그램 파일(.exe) 직접 찾아보기 -->
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="6" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0"
-                                            HorizontalContentAlignment="Left"
+                                <!-- 1. 폴더 / 프로그램(.exe) / 웹사이트(URL) 추가 버튼 -->
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0"
+                                                HorizontalContentAlignment="Left"
+                                                Padding="9,7"
+                                                Click="OnBrowseFolderFromPopupClick"
+                                                AutomationProperties.Name="폴더 찾아보기">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE8B7;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="14"
+                                                           Foreground="#E8A838"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,6,0" />
+                                                <TextBlock Text="폴더 찾아보기..."
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="2"
+                                                HorizontalContentAlignment="Left"
+                                                Padding="9,7"
+                                                ToolTip="목록에 없는 포터블 프로그램(.exe/.lnk) 직접 선택"
+                                                Click="OnBrowseAppFileFromPopupClick"
+                                                AutomationProperties.Name="프로그램 파일 직접 찾아보기">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE74C;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="14"
+                                                           Foreground="#0078D4"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,6,0" />
+                                                <TextBlock Text="프로그램(.exe)..."
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                    <Button HorizontalContentAlignment="Left"
                                             Padding="9,7"
-                                            Click="OnBrowseFolderFromPopupClick"
-                                            AutomationProperties.Name="폴더 찾아보기">
+                                            ToolTip="웹사이트(http/https URL) 바로가기 추가"
+                                            Click="OnAddUrlFromPopupClick"
+                                            AutomationProperties.Name="웹사이트 URL 추가">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE8B7;"
+                                            <TextBlock Text="&#xE774;"
                                                        FontFamily="Segoe MDL2 Assets"
                                                        FontSize="14"
-                                                       Foreground="#E8A838"
+                                                       Foreground="#10893E"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,6,0" />
-                                            <TextBlock Text="폴더 찾아보기..."
+                                            <TextBlock Text="웹사이트 (URL) 추가..."
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Grid.Column="2"
-                                            HorizontalContentAlignment="Left"
-                                            Padding="9,7"
-                                            ToolTip="목록에 없는 포터블 프로그램(.exe/.lnk) 직접 선택"
-                                            Click="OnBrowseAppFileFromPopupClick"
-                                            AutomationProperties.Name="프로그램 파일 직접 찾아보기">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE74C;"
-                                                       FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="14"
-                                                       Foreground="#0078D4"
-                                                       VerticalAlignment="Center"
-                                                       Margin="0,0,6,0" />
-                                            <TextBlock Text="프로그램(.exe)..."
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
+                                </StackPanel>
 
                                 <Border Height="1" Background="#28808080" Margin="0,9,0,8" />
 

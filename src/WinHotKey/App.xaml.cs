@@ -73,12 +73,14 @@ public partial class App : Application
         var focusFolder = new FocusOrOpenFolderStrategy(newWindowFolder, focusService);
         var newWindowApp = new AppLaunchStrategy();
         var focusApp = new FocusOrToggleAppStrategy(newWindowApp, focusService);
+        var urlStrategy = new UrlLaunchStrategy();
 
         _launchCoordinator = new LaunchCoordinator(
             newWindowFolderStrategy: newWindowFolder,
             focusFolderStrategy: focusFolder,
             newWindowAppStrategy: newWindowApp,
             focusAppStrategy: focusApp,
+            urlLaunchStrategy: urlStrategy,
             defaultLaunchModeProvider: () => _mainViewModel?.EffectiveDefaultLaunchMode ?? LaunchMode.FocusExisting,
             dispatcher: Dispatcher,
             logger: _logger);

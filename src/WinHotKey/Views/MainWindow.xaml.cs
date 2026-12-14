@@ -31,6 +31,7 @@ public partial class MainWindow : Window
 
         _viewModel.BrowseFolderDialogHandler = ShowBrowseFolderDialog;
         _viewModel.BrowseAppFileDialogHandler = ShowBrowseAppFileDialog;
+        _viewModel.AddUrlDialogHandler = ShowAddUrlDialog;
         _viewModel.EditItemDialogHandler = ShowEditItemDialog;
         _viewModel.ConfirmWarningDialogHandler = ShowConfirmWarningDialog;
         _viewModel.ScrollToItemHandler = item => ItemsListBox.ScrollIntoView(item);
@@ -99,19 +100,53 @@ public partial class MainWindow : Window
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
+    private (string Name, string Url)? ShowAddUrlDialog(IEnumerable<HotkeyItemModel> allItems)
+    {
+        var dlg = new EditItemDialog(
+            currentName: string.Empty,
+            currentPath: string.Empty,
+            itemType: HotkeyItemModel.TypeUrl,
+            currentLaunchMode: null,
+            allItems: allItems,
+            editingId: Guid.Empty,
+            isAddUrlMode: true)
+        {
+            Owner = this,
+        };
+        return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultPath) : null;
+    }
+
     private (string Name, string Path, string? LaunchMode)? ShowEditItemDialog(
         string currentName,
         string currentPath,
-        bool isApp,
+        string itemType,
         string? currentLaunchMode,
         IEnumerable<HotkeyItemModel> allItems,
-        Guid editingId)
+        Guid editingId,
+        bool focusPathField)
     {
-        var dlg = new EditItemDialog(currentName, currentPath, isApp, currentLaunchMode, allItems, editingId)
+        var dlg = new EditItemDialog(
+            currentName,
+            currentPath,
+            itemType,
+            currentLaunchMode,
+            allItems,
+            editingId,
+            isAddUrlMode: false,
+            focusPathField: focusPathField)
         {
             Owner = this,
         };
         return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultPath, dlg.ResultLaunchMode) : null;
+    }
+
+    private void OnItemNameAreaMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && sender is FrameworkElement { DataContext: HotkeyItemViewModel item })
+        {
+            _viewModel.HandleItemNameDoubleClick(item);
+            e.Handled = true;
+        }
     }
 
     private void OnAddButtonClick(object sender, RoutedEventArgs e)
@@ -157,6 +192,13 @@ public partial class MainWindow : Window
         AddMenuPopup.IsOpen = false;
         if (_viewModel.AddAppFileCommand.CanExecute(null))
             _viewModel.AddAppFileCommand.Execute(null);
+    }
+
+    private void OnAddUrlFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        AddMenuPopup.IsOpen = false;
+        if (_viewModel.AddUrlCommand.CanExecute(null))
+            _viewModel.AddUrlCommand.Execute(null);
     }
 
     private void OnInstalledAppItemClick(object sender, MouseButtonEventArgs e)
@@ -260,7 +302,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) ||
+            e.Data.GetDataPresent(DataFormats.UnicodeText) ||
+            e.Data.GetDataPresent(DataFormats.Text))
         {
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
@@ -278,6 +322,18 @@ public partial class MainWindow : Window
             e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {
             _viewModel.HandleDroppedPaths(files);
+            e.Handled = true;
+        }
+        else if (e.Data.GetDataPresent(DataFormats.UnicodeText) &&
+                 e.Data.GetData(DataFormats.UnicodeText) is string unicodeText)
+        {
+            _viewModel.HandleDroppedUrlText(unicodeText);
+            e.Handled = true;
+        }
+        else if (e.Data.GetDataPresent(DataFormats.Text) &&
+                 e.Data.GetData(DataFormats.Text) is string text)
+        {
+            _viewModel.HandleDroppedUrlText(text);
             e.Handled = true;
         }
     }

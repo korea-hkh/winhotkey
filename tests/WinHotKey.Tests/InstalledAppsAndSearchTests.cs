@@ -68,7 +68,11 @@ public sealed class InstalledAppsAndSearchTests
         Assert.True(appItem.IsAppsFolderTarget);
         Assert.Equal("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", appItem.GetAppUserModelId());
 
-        var unknownItem = new HotkeyItemModel { Type = "url", TargetPath = "https://example.com" };
+        var urlItem = new HotkeyItemModel { Type = HotkeyItemModel.TypeUrl, TargetPath = "https://example.com" };
+        Assert.True(urlItem.IsUrlType);
+        Assert.True(urlItem.IsSupportedType);
+
+        var unknownItem = new HotkeyItemModel { Type = "script", TargetPath = "echo hi" };
         Assert.False(unknownItem.IsSupportedType);
     }
 

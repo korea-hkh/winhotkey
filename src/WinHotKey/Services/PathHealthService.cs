@@ -52,6 +52,13 @@ public sealed class PathHealthService : IDisposable
             if (!item.IsSupportedType || string.IsNullOrWhiteSpace(item.TargetPath))
                 continue;
 
+            if (item.IsUrlType)
+            {
+                var ok = UrlNormalizer.TryNormalize(item.TargetPath, out _, out _);
+                NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
+                continue;
+            }
+
             if (item.IsAppType)
             {
                 if (seen.Add(item.TargetPath))
@@ -82,6 +89,13 @@ public sealed class PathHealthService : IDisposable
     {
         if (_disposed || !item.IsSupportedType || string.IsNullOrWhiteSpace(item.TargetPath))
             return;
+
+        if (item.IsUrlType)
+        {
+            var ok = UrlNormalizer.TryNormalize(item.TargetPath, out _, out _);
+            NotifyStatus(item.TargetPath, ok ? PathStatus.Ok : PathStatus.Missing);
+            return;
+        }
 
         if (item.IsAppType)
         {
@@ -267,5 +281,20 @@ public sealed class WindowsDropPathInspector : IDropPathInspector
     public string? ResolveShortcutTarget(string lnkPath)
     {
         return ShortcutResolver.ResolveLnkTarget(lnkPath);
+    }
+
+    public string? ResolveInternetShortcutUrl(string urlFilePath)
+    {
+        try
+        {
+            if (!File.Exists(urlFilePath))
+                return null;
+            var content = File.ReadAllText(urlFilePath);
+            return UrlNormalizer.TryExtractUrlFromInternetShortcutContent(content);
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

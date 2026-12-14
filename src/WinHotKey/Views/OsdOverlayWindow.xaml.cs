@@ -37,17 +37,20 @@ public partial class OsdOverlayWindow : Window
         }
     }
 
-    public void ShowFeedback(string title, bool isApp, ImageSource? icon, LaunchActionKind actionKind)
+    public void ShowFeedback(string title, string itemType, ImageSource? icon, LaunchActionKind actionKind)
     {
         _hideTimer.Stop();
         BeginAnimation(OpacityProperty, null);
+
+        var isApp = string.Equals(itemType, Core.Config.HotkeyItemModel.TypeApp, StringComparison.OrdinalIgnoreCase);
+        var isUrl = string.Equals(itemType, Core.Config.HotkeyItemModel.TypeUrl, StringComparison.OrdinalIgnoreCase);
 
         TitleText.Text = title;
         ActionBadgeText.Text = actionKind switch
         {
             LaunchActionKind.Focused => "기존 창으로 포커스",
             LaunchActionKind.Minimized => "창 최소화",
-            _ => isApp ? "응용프로그램 실행" : "폴더 열기",
+            _ => isUrl ? "웹사이트 열기" : isApp ? "응용프로그램 실행" : "폴더 열기",
         };
 
         if (icon is not null)
@@ -59,10 +62,12 @@ public partial class OsdOverlayWindow : Window
         else
         {
             IconImage.Visibility = Visibility.Collapsed;
-            GlyphText.Text = isApp ? "\uE74C" : "\uE8B7";
-            GlyphText.Foreground = isApp
-                ? new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF))
-                : new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x46));
+            GlyphText.Text = isUrl ? "\uE774" : isApp ? "\uE74C" : "\uE8B7";
+            GlyphText.Foreground = isUrl
+                ? new SolidColorBrush(Color.FromRgb(0x3C, 0xC8, 0x7A))
+                : isApp
+                    ? new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF))
+                    : new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x46));
             GlyphText.Visibility = Visibility.Visible;
         }
 
