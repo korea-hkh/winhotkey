@@ -32,6 +32,7 @@ DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE.txt
 OutputDir={#OutputDir}
 OutputBaseFilename=WinHotKey-{#AppVersion}-Setup
+VersionInfoVersion={#AppVersion}.0
 SetupIconFile=..\src\WinHotKey\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#AppVersion}
@@ -52,6 +53,8 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+korean.AdditionalOptions=추가 설정:
+english.AdditionalOptions=Additional options:
 korean.AutoStartTask=Windows 로그인 시 자동 실행 (트레이로 시작)
 english.AutoStartTask=Start automatically when signing in to Windows (minimized to tray)
 korean.RemoveUserDataPrompt=저장된 단축키 설정(%APPDATA%\WinHotKey)과 로그(%LOCALAPPDATA%\WinHotKey)도 함께 삭제하시겠습니까?
@@ -59,7 +62,7 @@ english.RemoveUserDataPrompt=Do you also want to delete saved hotkey settings (%
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "autostart"; Description: "{cm:AutoStartTask}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutoStartTask}"; GroupDescription: "{cm:AdditionalOptions}"; Flags: unchecked
 
 [Files]
 ; Publish outputs (excluding portable.flag / user config.json so installed app runs in Standard mode)
@@ -71,7 +74,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; Matches StartupService.cs exactly: HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinHotKey
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WinHotKey"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Tasks: autostart; Flags: uninsdeletevalue
+; Cleanup is handled conditionally in CurUninstallStepChanged to protect separate portable installs
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WinHotKey"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -79,6 +83,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 [Code]
 const
   RunSubKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  StartupApprovedSubKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   RunValueName = 'WinHotKey';
 
 procedure StopRunningWinHotKey();
@@ -86,7 +91,8 @@ var
   ResultCode: Integer;
 begin
   // WinHotKey hides to tray on WM_CLOSE, so ensure any running instance exits cleanly before overwriting/uninstalling
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM WinHotKey.exe /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM WinHotKey.exe /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    Sleep(300);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -101,6 +107,29 @@ begin
   Result := True;
 end;
 
+procedure CleanupInstalledAutostart();
+var
+  RegisteredCmd: String;
+  InstalledExe: String;
+begin
+  InstalledExe := Lowercase(ExpandConstant('{app}\{#MyAppExeName}'));
+
+  if RegQueryStringValue(HKCU, RunSubKey, RunValueName, RegisteredCmd) then
+  begin
+    // Only remove Run & StartupApproved if autostart points to this installed executable (protect separate portable copies)
+    if Pos(InstalledExe, Lowercase(RegisteredCmd)) > 0 then
+    begin
+      RegDeleteValue(HKCU, RunSubKey, RunValueName);
+      RegDeleteValue(HKCU, StartupApprovedSubKey, RunValueName);
+    end;
+  end
+  else if not RegValueExists(HKCU, RunSubKey, RunValueName) then
+  begin
+    // Clean up orphaned Task Manager StartupApproved state when no Run entry exists
+    RegDeleteValue(HKCU, StartupApprovedSubKey, RunValueName);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   AppDataDir: String;
@@ -108,8 +137,8 @@ var
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    // F-15: Always clean up HKCU autostart entry even if enabled inside the app rather than during setup
-    RegDeleteValue(HKCU, RunSubKey, RunValueName);
+    // F-15: Clean up HKCU autostart & StartupApproved entries belonging to this installation
+    CleanupInstalledAutostart();
 
     // Optionally clean up user config & logs during interactive uninstall (default: keep)
     if not UninstallSilent then
