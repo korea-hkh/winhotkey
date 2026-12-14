@@ -205,6 +205,10 @@ public interface IFolderLaunchStrategy
 hotkey/
 ├── WinHotKey.sln
 ├── README.txt / LICENSE.txt
+├── installer/
+│   └── WinHotKey.iss                       # F-15 Inno Setup 6 사용자 단위 설치 스크립트
+├── scripts/
+│   └── build-release.ps1                   # 테스트 + 포터블 ZIP + Setup.exe 일괄 빌드 스크립트
 ├── docs/
 │   ├── PRD.md
 │   ├── TRD.md
@@ -750,6 +754,16 @@ flowchart LR
 - 트리밍(`PublishTrimmed`)은 WPF 미지원이므로 사용하지 않는다.
 - ZIP 구조: `WinHotKey-1.2.0-win-x64.zip` → `WinHotKey/` (`WinHotKey.exe`, WPF 네이티브 DLL 5개, 빈 `portable.flag`, `README.txt`, `LICENSE.txt`).
 
+### 9.3 설치형 배포 (`F-15`, Inno Setup 6)
+- 스크립트: `installer/WinHotKey.iss`, 일괄 빌드: `scripts/build-release.ps1` (포터블 ZIP + 설치 파일 동시 생성).
+- 산출물: `dist/WinHotKey-1.2.0-Setup.exe` (LZMA2/max 압축, 약 50.6 MB).
+- 설계 원칙:
+  - **사용자 단위 무권한 설치**: `PrivilegesRequired=lowest`, 기본 경로 `{autopf}\WinHotKey` (`%LOCALAPPDATA%\Programs\WinHotKey`), `x64compatible`.
+  - **표준 모드 전환**: `portable.flag`를 제외하고 배포해 설치본이 `%APPDATA%\WinHotKey\config.json`에 설정을 저장하도록 보장.
+  - **안전한 업그레이드/제거**: 트레이 상주 특성상 `WM_CLOSE`로 종료되지 않으므로 `PrepareToInstall`·`InitializeUninstall`에서 실행 중인 `WinHotKey.exe`를 선종료.
+  - **자동 실행 등록 정리**: `CurUninstallStepChanged(usPostUninstall)`에서 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinHotKey`를 항상 삭제하고, 대화형 제거 시 사용자 데이터(`%APPDATA%\WinHotKey`, `%LOCALAPPDATA%\WinHotKey`) 삭제 여부를 선택(기본 유지).
+  - **다국어 마법사**: 한국어(`Korean.isl`) / 영어(`Default.isl`) 지원.
+
 ---
 
 ## 10. 성능 측정 방법
@@ -839,4 +853,4 @@ flowchart LR
 | :--- | :--- | :--- |
 | 1.0 | 2026-12-14 | 초안 작성 (PRD Rev 1.5 기반) |
 | 1.1 | 2026-12-14 | **양쪽 TRD 검토·통합**: ① `HWND_MESSAGE`가 `WM_DEVICECHANGE` 브로드캐스트를 받지 못하는 결함을 **숨김 최상위 창(`HiddenMessageWindow`)**으로 수정 ② `GlobalHotkeyService`에 **`SuspendReason` 플래그(`UserPause \| Recording`)** 도입 ③ `ShellExecuteLaunchStrategy`에 **격리 STA 워커 내부 디렉터리 검증 + 끝 `\` 보장 + 1.5s 지연 타이머 + 동시 상한(8)** 추가(오실행·OS 에러 팝업 차단) ④ `KeyFormatter`를 고정 테이블 + `MapVirtualKeyExW` + 확장 키 bit-24 폴백 하이브리드로 보강 ⑤ **Named Pipe 조기 시작 + 클라이언트 5회 재시도**로 중복 실행 경합 제거 ⑥ `--minimized` **`MainWindow` 지연 생성** 및 `SessionEnding` 종료 훅 명시 ⑦ `System.Text.Json` **Source Generation + 한글 비이스케이프 + `[JsonExtensionData]`** 결합 ⑧ Phase 0 스파이크에 `PublishSingleFile=true(IncludeNativeLibrariesForSelfExtract=false)` 후보 추가 |
-| **1.2** | 2026-12-14 | **v1.1~v1.2 구현 현행화**: ① 6종 실행 전략(`FocusOrOpenFolderStrategy`, `AppLaunchStrategy`, `FocusOrToggleAppStrategy`, `UrlLaunchStrategy`, `ScreenClickLaunchStrategy`) 및 `LaunchActionKind`/OSD 연동 반영 ② v1.2 솔루션 트리·`WinHotKey.csproj`(`1.2.0`)·`schemaVersion: 1` 확장 스키마(`language`, `windowBounds`, 4종 `type`, `ConfigImportPlanner`) 갱신 ③ `SuspendReason.Picking` 및 `PathHealthService`의 4종 상태 확인 + `DisplaySettingsChanged` 반영 ④ §8.5(v1.1 고도화 명세) 및 §8.6(v1.2 화면 클릭 엔진·모니터별 물리 좌표 피커·수식 키 간섭 방지) 신설 ⑤ 단위 테스트 현황(13개 파일, 174개 케이스) 및 v1.2 수동 테스트(`T-23`~`T-26`) 추가 |
+| **1.2** | 2026-12-14 | **v1.1~v1.2 구현 현행화**: ① 6종 실행 전략(`FocusOrOpenFolderStrategy`, `AppLaunchStrategy`, `FocusOrToggleAppStrategy`, `UrlLaunchStrategy`, `ScreenClickLaunchStrategy`) 및 `LaunchActionKind`/OSD 연동 반영 ② v1.2 솔루션 트리·`WinHotKey.csproj`(`1.2.0`)·`schemaVersion: 1` 확장 스키마(`language`, `windowBounds`, 4종 `type`, `ConfigImportPlanner`) 갱신 ③ `SuspendReason.Picking` 및 `PathHealthService`의 4종 상태 확인 + `DisplaySettingsChanged` 반영 ④ §8.5(v1.1 고도화 명세) 및 §8.6(v1.2 화면 클릭 엔진·모니터별 물리 좌표 피커·수식 키 간섭 방지) 신설 ⑤ 단위 테스트 현황(13개 파일, 174개 케이스) 및 v1.2 수동 테스트(`T-23`~`T-26`) 추가 ⑥ §9.3 `F-15` 사용자 단위 설치형 배포(`installer/WinHotKey.iss`, `scripts/build-release.ps1`) 반영 |
