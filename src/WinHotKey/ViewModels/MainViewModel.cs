@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(AddUrlCommand))]
     [NotifyCanExecuteChangedFor(nameof(ImportConfigCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FixStartupMismatchCommand))]
     private bool _isReadOnly;
 
     [ObservableProperty]
@@ -460,6 +461,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_suppressStartAtLoginCallback) return;
 
+        if (IsReadOnly)
+        {
+            _suppressStartAtLoginCallback = true;
+            try
+            {
+                StartAtLogin = !value;
+            }
+            finally
+            {
+                _suppressStartAtLoginCallback = false;
+            }
+            return;
+        }
+
         try
         {
             _startupService.SetEnabled(value);
@@ -613,9 +628,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             TogglePause();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEdit))]
     private void FixStartupMismatch()
     {
+        if (IsReadOnly) return;
+
         try
         {
             _startupService.UpdateToCurrentPath();

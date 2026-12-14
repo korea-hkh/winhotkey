@@ -92,10 +92,11 @@
                           FontSize="12.5"
                           Margin="0,0,0,7"
                           ToolTip="단축키 실행 시 화면 상단 중앙에 대상 이름과 동작 배너를 짧게 표시합니다."
-                          AutomationProperties.Name="상단 배너 활성화 (F-13)" />
+                          AutomationProperties.Name="상단 배너 활성화" />
 
                 <CheckBox Content="로그인 시 자동 실행"
                           IsChecked="{Binding StartAtLogin, Mode=TwoWay}"
+                          IsEnabled="{Binding CanEdit}"
                           FontSize="12.5"
                           Margin="0,0,0,6"
                           AutomationProperties.Name="Windows 로그인 시 자동 실행" />

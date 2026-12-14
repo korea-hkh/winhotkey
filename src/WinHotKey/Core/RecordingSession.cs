@@ -64,7 +64,7 @@ public sealed class RecordingSession
                 return new RecordingTransition(
                     State: RecordingState.Recording,
                     StartOrResetTimer: true,
-                    FeedbackMessage: "v1.0에서는 Win 키 조합을 지원하지 않습니다. Ctrl·Alt·Shift 조합을 사용해 주세요.",
+                    FeedbackMessage: "Win 키 조합은 지원하지 않습니다. Ctrl·Alt·Shift 조합을 사용해 주세요.",
                     TargetItemId: itemId);
 
             case CaptureActionKind.Cancel:

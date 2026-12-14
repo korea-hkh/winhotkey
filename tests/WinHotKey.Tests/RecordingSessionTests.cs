@@ -120,4 +120,20 @@ public sealed class RecordingSessionTests
         Assert.Equal(RecordingState.Idle, t2.State);
         Assert.True(t2.ResumeRecording);
     }
+
+    [Fact]
+    public void WinKeyUnsupported_StaysInRecordingWithoutLegacyVersionTag()
+    {
+        var session = new RecordingSession();
+        var id = Guid.NewGuid();
+
+        session.Begin(id, null);
+        var transition = session.HandleCapture(CaptureAction.WinUnsupported, []);
+
+        Assert.Equal(RecordingState.Recording, transition.State);
+        Assert.True(transition.StartOrResetTimer);
+        Assert.False(transition.ResumeRecording);
+        Assert.NotNull(transition.FeedbackMessage);
+        Assert.DoesNotContain("v1.0", transition.FeedbackMessage, StringComparison.OrdinalIgnoreCase);
+    }
 }

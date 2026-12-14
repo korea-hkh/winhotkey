@@ -38,30 +38,57 @@
                 </Style>
             </Border.Style>
 
-            <TextBlock Text="{Binding ShortcutDisplayText}"
-                       VerticalAlignment="Center"
-                       HorizontalAlignment="Center"
-                       FontSize="12"
-                       FontWeight="SemiBold">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Opacity" Value="1.0" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsNoHotkey}" Value="True">
-                                <Setter Property="Opacity" Value="0.55" />
-                                <Setter Property="FontWeight" Value="Normal" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsConflict}" Value="True">
-                                <Setter Property="Foreground" Value="#D13438" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsRecording}" Value="True">
-                                <Setter Property="Foreground" Value="#0067C0" />
-                                <Setter Property="Opacity" Value="1.0" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                <TextBlock Text="&#xE7BA;"
+                           FontFamily="Segoe MDL2 Assets"
+                           FontSize="12"
+                           Foreground="#D13438"
+                           VerticalAlignment="Center"
+                           Margin="0,0,5,0"
+                           IsHitTestVisible="False">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsConflict}" Value="True" />
+                                        <Condition Binding="{Binding IsRecording}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <TextBlock Text="{Binding ShortcutDisplayText}"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Center"
+                           FontSize="12"
+                           FontWeight="SemiBold">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Opacity" Value="1.0" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsNoHotkey}" Value="True">
+                                    <Setter Property="Opacity" Value="0.55" />
+                                    <Setter Property="FontWeight" Value="Normal" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsConflict}" Value="True">
+                                    <Setter Property="Foreground" Value="#D13438" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                    <Setter Property="Foreground" Value="#0067C0" />
+                                    <Setter Property="Opacity" Value="1.0" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
         </Border>
 
         <!-- HotKey 1.5 스타일 말풍선 안내 팝오버 -->
