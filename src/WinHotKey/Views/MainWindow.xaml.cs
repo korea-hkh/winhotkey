@@ -4,7 +4,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Native;
 using WinHotKey.Services;
 using WinHotKey.ViewModels;
 
@@ -15,6 +17,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly Action _onHiddenToTrayFirstTime;
     private bool _allowClose;
+    private long _lastAddPopupClosedTicks;
 
     public MainWindow(MainViewModel viewModel, Action onHiddenToTrayFirstTime)
     {
@@ -22,6 +25,9 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         _onHiddenToTrayFirstTime = onHiddenToTrayFirstTime;
         DataContext = _viewModel;
+
+        // F-12: 저장된 멀티 모니터 창 위치/크기 복원 (모니터 분리 시 주 모니터 중앙 안전 복귀)
+        RestoreSavedWindowBounds();
 
         _viewModel.BrowseFolderDialogHandler = ShowBrowseFolderDialog;
         _viewModel.BrowseAppFileDialogHandler = ShowBrowseAppFileDialog;
@@ -31,6 +37,40 @@ public partial class MainWindow : Window
 
         // 창이 열릴 때 설치된 앱 목록을 백그라운드로 미리 캐싱해 '+' 클릭 시 즉시 표시
         Loaded += (_, _) => _ = _viewModel.LoadInstalledAppsAsync();
+    }
+
+    private void RestoreSavedWindowBounds()
+    {
+        var saved = _viewModel.GetSavedWindowBounds();
+        if (saved is null)
+            return;
+
+        var workAreas = MonitorInterop.GetAllMonitorWorkAreasInDips();
+        var validated = WindowBoundsValidator.ValidateOrFallback(saved, workAreas, MinWidth, MinHeight);
+        if (validated is not null)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = validated.Left;
+            Top = validated.Top;
+            Width = validated.Width;
+            Height = validated.Height;
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+    }
+
+    private void PersistCurrentWindowBounds()
+    {
+        var rect = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height)
+            : RestoreBounds;
+
+        if (rect.Width >= MinWidth && rect.Height >= MinHeight)
+        {
+            _viewModel.SaveWindowBounds(new WindowBoundsDto(rect.Left, rect.Top, rect.Width, rect.Height));
+        }
     }
 
     public void AllowCloseForShutdown()
@@ -59,29 +99,39 @@ public partial class MainWindow : Window
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
-    private (string Name, string Path)? ShowEditItemDialog(
+    private (string Name, string Path, string? LaunchMode)? ShowEditItemDialog(
         string currentName,
         string currentPath,
         bool isApp,
+        string? currentLaunchMode,
         IEnumerable<HotkeyItemModel> allItems,
         Guid editingId)
     {
-        var dlg = new EditItemDialog(currentName, currentPath, isApp, allItems, editingId)
+        var dlg = new EditItemDialog(currentName, currentPath, isApp, currentLaunchMode, allItems, editingId)
         {
             Owner = this,
         };
-        return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultPath) : null;
+        return dlg.ShowDialog() == true ? (dlg.ResultName, dlg.ResultPath, dlg.ResultLaunchMode) : null;
     }
 
     private void OnAddButtonClick(object sender, RoutedEventArgs e)
     {
         if (_viewModel.IsReadOnly) return;
 
+        // StaysOpen="False" 팝업이 방금 '+' 클릭으로 닫혔으면 즉시 재오픈하지 않음
+        if (Environment.TickCount64 - _lastAddPopupClosedTicks < 180)
+            return;
+
         _viewModel.CancelActiveRecordingIfAny();
         var popupBg = TryFindResource("SolidBackgroundFillColorBaseBrush") as Brush
             ?? (Background is SolidColorBrush sb && sb.Color.A > 0 ? Background : SystemColors.WindowBrush);
         AddMenuPopupBorder.Background = popupBg;
         AddMenuPopup.IsOpen = !AddMenuPopup.IsOpen;
+    }
+
+    private void OnAddMenuPopupClosed(object? sender, EventArgs e)
+    {
+        _lastAddPopupClosedTicks = Environment.TickCount64;
     }
 
     private async void OnAddMenuPopupOpened(object? sender, EventArgs e)
@@ -177,6 +227,8 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        PersistCurrentWindowBounds();
+
         if (_allowClose)
             return;
 

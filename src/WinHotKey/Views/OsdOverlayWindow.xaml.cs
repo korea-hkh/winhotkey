@@ -1,0 +1,107 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using WinHotKey.Core;
+using WinHotKey.Native;
+
+namespace WinHotKey.Views;
+
+public partial class OsdOverlayWindow : Window
+{
+    private const int WS_EX_TRANSPARENT = 0x00000020;
+
+    private readonly DispatcherTimer _hideTimer;
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint SetWindowLongPtr(nint hWnd, int nIndex, nint dwNewLong);
+
+    public OsdOverlayWindow()
+    {
+        InitializeComponent();
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        _hideTimer.Tick += OnHideTimerTick;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != nint.Zero)
+        {
+            var exStyle = ExplorerInterop.GetWindowLongPtr(hwnd, ExplorerInterop.GWL_EXSTYLE).ToInt64();
+            exStyle |= WS_EX_TRANSPARENT | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
+            SetWindowLongPtr(hwnd, ExplorerInterop.GWL_EXSTYLE, (nint)exStyle);
+        }
+    }
+
+    public void ShowFeedback(string title, bool isApp, ImageSource? icon, LaunchActionKind actionKind)
+    {
+        _hideTimer.Stop();
+        BeginAnimation(OpacityProperty, null);
+
+        TitleText.Text = title;
+        ActionBadgeText.Text = actionKind switch
+        {
+            LaunchActionKind.Focused => "기존 창으로 포커스",
+            LaunchActionKind.Minimized => "창 최소화",
+            _ => isApp ? "응용프로그램 실행" : "폴더 열기",
+        };
+
+        if (icon is not null)
+        {
+            IconImage.Source = icon;
+            IconImage.Visibility = Visibility.Visible;
+            GlyphText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            IconImage.Visibility = Visibility.Collapsed;
+            GlyphText.Text = isApp ? "\uE74C" : "\uE8B7";
+            GlyphText.Foreground = isApp
+                ? new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF))
+                : new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x46));
+            GlyphText.Visibility = Visibility.Visible;
+        }
+
+        Opacity = 0;
+        if (!IsVisible)
+            Show();
+
+        UpdateLayout();
+        PositionOnActiveMonitor();
+
+        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(90));
+        BeginAnimation(OpacityProperty, fadeIn);
+        _hideTimer.Start();
+    }
+
+    private void PositionOnActiveMonitor()
+    {
+        // 활성 모니터 상단 중앙(약 76 DIP 아래)에 배너 배치
+        var workDip = MonitorInterop.GetActiveMonitorWorkAreaInDips();
+        Left = workDip.Left + (workDip.Width - ActualWidth) / 2.0;
+        Top = workDip.Top + 76.0;
+    }
+
+    private void OnHideTimerTick(object? sender, EventArgs e)
+    {
+        _hideTimer.Stop();
+        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180));
+        fadeOut.Completed += (_, _) =>
+        {
+            if (!_hideTimer.IsEnabled)
+                Hide();
+        };
+        BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    public void ShutdownClose()
+    {
+        _hideTimer.Stop();
+        _hideTimer.Tick -= OnHideTimerTick;
+        Close();
+    }
+}

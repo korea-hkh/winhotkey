@@ -11,8 +11,11 @@ public sealed class LaunchCoordinator : IDisposable
     private const int MaxConcurrentLaunches = 8;
     private const int SlowLaunchNotifyMs = 1500;
 
-    private readonly IFolderLaunchStrategy _newWindowStrategy;
-    private readonly IFolderLaunchStrategy _appLaunchStrategy;
+    private readonly IFolderLaunchStrategy _newWindowFolderStrategy;
+    private readonly IFolderLaunchStrategy _focusFolderStrategy;
+    private readonly IFolderLaunchStrategy _newWindowAppStrategy;
+    private readonly IFolderLaunchStrategy _focusAppStrategy;
+    private readonly Func<LaunchMode> _defaultLaunchModeProvider;
     private readonly Dispatcher _dispatcher;
     private readonly LoggingService _logger;
     private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
@@ -21,16 +24,22 @@ public sealed class LaunchCoordinator : IDisposable
 
     public event Action<Guid>? SlowLaunchDetected;
     public event Action<HotkeyItemModel, LaunchResult>? LaunchFailed;
-    public event Action<Guid>? LaunchSucceeded;
+    public event Action<HotkeyItemModel, LaunchActionKind>? LaunchSucceeded;
 
     public LaunchCoordinator(
-        IFolderLaunchStrategy newWindowStrategy,
-        IFolderLaunchStrategy appLaunchStrategy,
+        IFolderLaunchStrategy newWindowFolderStrategy,
+        IFolderLaunchStrategy focusFolderStrategy,
+        IFolderLaunchStrategy newWindowAppStrategy,
+        IFolderLaunchStrategy focusAppStrategy,
+        Func<LaunchMode> defaultLaunchModeProvider,
         Dispatcher dispatcher,
         LoggingService logger)
     {
-        _newWindowStrategy = newWindowStrategy;
-        _appLaunchStrategy = appLaunchStrategy;
+        _newWindowFolderStrategy = newWindowFolderStrategy;
+        _focusFolderStrategy = focusFolderStrategy;
+        _newWindowAppStrategy = newWindowAppStrategy;
+        _focusAppStrategy = focusAppStrategy;
+        _defaultLaunchModeProvider = defaultLaunchModeProvider;
         _dispatcher = dispatcher;
         _logger = logger;
     }
@@ -72,7 +81,7 @@ public sealed class LaunchCoordinator : IDisposable
 
                 if (result.Success)
                 {
-                    _dispatcher.BeginInvoke(() => LaunchSucceeded?.Invoke(item.Id));
+                    _dispatcher.BeginInvoke(() => LaunchSucceeded?.Invoke(item, result.ActionKind));
                 }
                 else
                 {
@@ -110,13 +119,22 @@ public sealed class LaunchCoordinator : IDisposable
         }
     }
 
+    public LaunchMode GetEffectiveLaunchMode(HotkeyItemModel item)
+    {
+        var globalDefault = _defaultLaunchModeProvider();
+        return string.IsNullOrWhiteSpace(item.LaunchMode)
+            ? globalDefault
+            : ExplorerPathMatcher.ParseLaunchMode(item.LaunchMode, globalDefault);
+    }
+
     private IFolderLaunchStrategy ResolveStrategy(HotkeyItemModel item)
     {
-        if (item.IsAppType)
-            return _appLaunchStrategy;
+        var effectiveMode = GetEffectiveLaunchMode(item);
 
-        // 폴더는 v1.0에서 newWindow 전략 사용 (v1.1에서 FocusExisting 분기 추가)
-        return _newWindowStrategy;
+        if (item.IsAppType)
+            return effectiveMode == LaunchMode.FocusExisting ? _focusAppStrategy : _newWindowAppStrategy;
+
+        return effectiveMode == LaunchMode.FocusExisting ? _focusFolderStrategy : _newWindowFolderStrategy;
     }
 
     public void Dispose()

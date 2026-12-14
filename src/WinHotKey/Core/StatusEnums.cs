@@ -22,11 +22,20 @@ public enum LaunchMode
     FocusExisting,
 }
 
+public enum LaunchActionKind
+{
+    Opened,
+    Focused,
+    Minimized,
+    Failed,
+}
+
 public sealed record LaunchResult(
     bool Success,
     PathStatus ObservedStatus,
     int? Win32ErrorCode = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    LaunchActionKind ActionKind = LaunchActionKind.Opened);
 
 public interface IFolderLaunchStrategy
 {

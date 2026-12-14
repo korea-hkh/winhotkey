@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
+using WinHotKey.Core;
 using WinHotKey.Native;
 using WinHotKey.Services;
 using WinHotKey.ViewModels;
@@ -18,6 +19,7 @@ public partial class App : Application
     private PathHealthService? _pathHealthService;
     private StartupService? _startupService;
     private InstalledAppsService? _installedAppsService;
+    private OsdFeedbackService? _osdService;
     private TrayIconService? _trayService;
     private MainViewModel? _mainViewModel;
     private MainWindow? _mainWindow;
@@ -52,7 +54,7 @@ public partial class App : Application
 
         // 4. 로거 시작
         _logger = new LoggingService();
-        _logger.Info("app.start", $"version=1.0.0 minimized={isMinimized}");
+        _logger.Info("app.start", $"version=1.1.0 minimized={isMinimized}");
 
         // 5. 설정 저장 모드 결정 및 로드/복구
         _configService = new ConfigService(logger: _logger);
@@ -62,14 +64,24 @@ public partial class App : Application
         var messageWindow = new HiddenMessageWindow();
         _hotkeyService = new GlobalHotkeyService(messageWindow, _logger);
 
-        // 7. 실행 코디네이터 + 설치 앱 감지 + 경로 상태 점검 + 자동 실행 서비스
+        // 7. 실행 코디네이터(F-11 스마트 포커스 / F-14 앱 토글) + 설치 앱 감지 + OSD + 경로 점검 + 자동 실행
         _installedAppsService = new InstalledAppsService(_logger);
+        _osdService = new OsdFeedbackService();
+
+        var focusService = new WindowFocusService();
+        var newWindowFolder = new ShellExecuteLaunchStrategy();
+        var focusFolder = new FocusOrOpenFolderStrategy(newWindowFolder, focusService);
+        var newWindowApp = new AppLaunchStrategy();
+        var focusApp = new FocusOrToggleAppStrategy(newWindowApp, focusService);
 
         _launchCoordinator = new LaunchCoordinator(
-            new ShellExecuteLaunchStrategy(),
-            new AppLaunchStrategy(),
-            Dispatcher,
-            _logger);
+            newWindowFolderStrategy: newWindowFolder,
+            focusFolderStrategy: focusFolder,
+            newWindowAppStrategy: newWindowApp,
+            focusAppStrategy: focusApp,
+            defaultLaunchModeProvider: () => _mainViewModel?.EffectiveDefaultLaunchMode ?? LaunchMode.FocusExisting,
+            dispatcher: Dispatcher,
+            logger: _logger);
 
         _pathHealthService = new PathHealthService(
             Dispatcher,
@@ -94,6 +106,7 @@ public partial class App : Application
             _startupService,
             _trayService,
             _installedAppsService,
+            _osdService,
             new WindowsDropPathInspector(),
             _logger);
 
@@ -121,19 +134,27 @@ public partial class App : Application
             ShowMainWindow();
         }
 
-        // 백그라운드: 경로 상태 점검 + 등록된 앱 아이콘 선로딩 + 자동 실행 정합성 확인
+        // 백그라운드: 경로 상태 점검 + 등록된 앱 아이콘 선로딩 + 자동 실행 정합성 확인(비차단)
         if (loadInfo.Config.Items.Any(i => i.IsAppType))
             _ = _installedAppsService.GetInstalledAppsAsync();
 
         _pathHealthService.CheckAll(loadInfo.Config.Items);
-        var startupSnapshot = _startupService.Reconcile(
-            loadInfo.Config.Settings.StartAtLogin,
-            syncVal =>
-            {
-                loadInfo.Config.Settings.StartAtLogin = syncVal;
-                _configService.RequestSave(loadInfo.Config);
-            });
-        _mainViewModel.ApplyStartupReconciliation(startupSnapshot);
+
+        var startAtLoginIntent = loadInfo.Config.Settings.StartAtLogin;
+        _ = Task.Run(() => _startupService.Reconcile(
+                startAtLoginIntent,
+                syncVal => Dispatcher.BeginInvoke(() =>
+                {
+                    loadInfo.Config.Settings.StartAtLogin = syncVal;
+                    _configService?.RequestSave(loadInfo.Config);
+                })))
+            .ContinueWith(
+                t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion)
+                        Dispatcher.BeginInvoke(() => _mainViewModel?.ApplyStartupReconciliation(t.Result));
+                },
+                TaskScheduler.Default);
 
         startupSw.Stop();
         _logger.Info("startup.complete", $"elapsed_ms={startupSw.ElapsedMilliseconds} mode={loadInfo.Mode}");
@@ -196,6 +217,7 @@ public partial class App : Application
         try { _hotkeyService?.Dispose(); } catch { }
         try { _pathHealthService?.Dispose(); } catch { }
         try { _launchCoordinator?.Dispose(); } catch { }
+        try { _osdService?.Dispose(); } catch { }
         try { _singleInstance?.Dispose(); } catch { }
         try { _trayService?.Dispose(); } catch { }
         try { _configService?.Dispose(); } catch { }
@@ -210,6 +232,7 @@ public partial class App : Application
         _hotkeyService = null;
         _pathHealthService = null;
         _launchCoordinator = null;
+        _osdService = null;
         _singleInstance = null;
         _trayService = null;
         _configService = null;

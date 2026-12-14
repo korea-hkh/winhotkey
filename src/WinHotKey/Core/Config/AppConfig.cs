@@ -18,13 +18,20 @@ public sealed class AppConfig
 public sealed class AppSettings
 {
     public bool StartAtLogin { get; set; }
-    public string DefaultLaunchMode { get; set; } = "newWindow";
+    public string DefaultLaunchMode { get; set; } = "focusExisting";
     public bool ShowVisualFeedback { get; set; }
     public bool HasShownTrayHint { get; set; }
+    public WindowBoundsDto? WindowBounds { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
+
+public sealed record WindowBoundsDto(
+    double Left,
+    double Top,
+    double Width,
+    double Height);
 
 public sealed class HotkeyItemModel
 {
@@ -43,16 +50,21 @@ public sealed class HotkeyItemModel
     public const string TypeApp = "app";
     public const string AppsFolderPrefix = @"shell:AppsFolder\";
 
+    [JsonIgnore]
     public bool IsFolderType =>
         string.Equals(Type, TypeFolder, StringComparison.OrdinalIgnoreCase);
 
+    [JsonIgnore]
     public bool IsAppType =>
         string.Equals(Type, TypeApp, StringComparison.OrdinalIgnoreCase);
 
+    [JsonIgnore]
     public bool IsSupportedType => IsFolderType || IsAppType;
 
+    [JsonIgnore]
     public bool IsSupportedFolderType => IsFolderType;
 
+    [JsonIgnore]
     public bool IsAppsFolderTarget =>
         IsAppType && TargetPath.StartsWith(AppsFolderPrefix, StringComparison.OrdinalIgnoreCase);
 

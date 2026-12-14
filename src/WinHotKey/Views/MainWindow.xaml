@@ -78,6 +78,22 @@
 
             <!-- 하단 전역 옵션 -->
             <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
+                <CheckBox Content="새 창 중복 허용"
+                          IsChecked="{Binding AllowDuplicateWindows, Mode=TwoWay}"
+                          IsEnabled="{Binding CanEdit}"
+                          FontSize="12.5"
+                          Margin="0,0,0,7"
+                          ToolTip="체크하면 이미 열려 있어도 새 창으로 추가 실행하고, 체크 해제하면 이미 열린 창을 앞으로 가져옵니다(실행 중인 .exe 앱은 최소화 토글)."
+                          AutomationProperties.Name="새 창 중복 허용" />
+
+                <CheckBox Content="상단 배너 활성화"
+                          IsChecked="{Binding ShowVisualFeedback, Mode=TwoWay}"
+                          IsEnabled="{Binding CanEdit}"
+                          FontSize="12.5"
+                          Margin="0,0,0,7"
+                          ToolTip="단축키 실행 시 화면 상단 중앙에 대상 이름과 동작 배너를 짧게 표시합니다."
+                          AutomationProperties.Name="상단 배너 활성화 (F-13)" />
+
                 <CheckBox Content="로그인 시 자동 실행"
                           IsChecked="{Binding StartAtLogin, Mode=TwoWay}"
                           FontSize="12.5"
@@ -449,7 +465,8 @@
                            VerticalOffset="-6"
                            StaysOpen="False"
                            AllowsTransparency="True"
-                           Opened="OnAddMenuPopupOpened">
+                           Opened="OnAddMenuPopupOpened"
+                           Closed="OnAddMenuPopupClosed">
                         <Border x:Name="AddMenuPopupBorder"
                                 Width="330"
                                 CornerRadius="8"
@@ -616,6 +633,14 @@
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
                                         </ListBox>
+
+                                        <TextBlock Text="설치된 앱을 불러오는 중..."
+                                                   FontSize="12"
+                                                   Opacity="0.65"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="{Binding IsLoadingInstalledApps, Converter={StaticResource BoolToVis}}" />
 
                                         <TextBlock Text="검색 결과가 없습니다."
                                                    FontSize="12"

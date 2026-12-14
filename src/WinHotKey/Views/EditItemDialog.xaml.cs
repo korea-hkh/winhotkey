@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using Microsoft.Win32;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
@@ -13,11 +14,13 @@ public partial class EditItemDialog : Window
 
     public string ResultName { get; private set; } = string.Empty;
     public string ResultPath { get; private set; } = string.Empty;
+    public string? ResultLaunchMode { get; private set; }
 
     public EditItemDialog(
         string currentName,
         string currentPath,
         bool isApp,
+        string? currentLaunchMode,
         IEnumerable<HotkeyItemModel> allItems,
         Guid editingId)
     {
@@ -34,6 +37,7 @@ public partial class EditItemDialog : Window
 
         NameTextBox.Text = currentName;
         PathTextBox.Text = currentPath;
+        SelectLaunchMode(currentLaunchMode);
         Loaded += (_, _) =>
         {
             NameTextBox.Focus();
@@ -113,7 +117,24 @@ public partial class EditItemDialog : Window
 
         ResultName = name;
         ResultPath = path;
+        var selectedTag = (LaunchModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        ResultLaunchMode = string.IsNullOrWhiteSpace(selectedTag) ? null : selectedTag;
         DialogResult = true;
+    }
+
+    private void SelectLaunchMode(string? currentLaunchMode)
+    {
+        var target = currentLaunchMode ?? string.Empty;
+        foreach (var obj in LaunchModeComboBox.Items)
+        {
+            if (obj is ComboBoxItem item &&
+                string.Equals(item.Tag as string ?? string.Empty, target, StringComparison.OrdinalIgnoreCase))
+            {
+                LaunchModeComboBox.SelectedItem = item;
+                return;
+            }
+        }
+        LaunchModeComboBox.SelectedIndex = 0;
     }
 
     private void ShowError(string message)

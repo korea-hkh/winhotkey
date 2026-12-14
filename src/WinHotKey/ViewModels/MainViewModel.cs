@@ -22,6 +22,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly StartupService _startupService;
     private readonly TrayIconService _trayService;
     private readonly InstalledAppsService _installedAppsService;
+    private readonly OsdFeedbackService _osdService;
     private readonly IDropPathInspector _dropInspector;
     private readonly LoggingService _logger;
     private readonly RecordingSession _recordingSession = new();
@@ -29,6 +30,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private IReadOnlyList<InstalledAppInfo> _allInstalledApps = [];
     private bool _suppressStartAtLoginCallback;
+    private bool _suppressSettingCallbacks;
     private bool _disposed;
 
     public ObservableCollection<HotkeyItemViewModel> Items { get; } = [];
@@ -73,6 +75,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _startAtLogin;
 
     [ObservableProperty]
+    private bool _allowDuplicateWindows;
+
+    [ObservableProperty]
+    private bool _showVisualFeedback;
+
+    [ObservableProperty]
     private bool _isStartupDisabledByTaskManager;
 
     [ObservableProperty]
@@ -97,11 +105,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _activeCountSummary = "0개 활성 중";
 
     public bool CanEdit => !IsReadOnly;
-    public string AppVersionText => "WinHotKey 1.0";
+    public string AppVersionText => "WinHotKey 1.1";
+    public LaunchMode EffectiveDefaultLaunchMode =>
+        AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
 
     public Func<string?>? BrowseFolderDialogHandler { get; set; }
     public Func<string?>? BrowseAppFileDialogHandler { get; set; }
-    public Func<string, string, bool, IEnumerable<HotkeyItemModel>, Guid, (string Name, string Path)?>? EditItemDialogHandler { get; set; }
+    public Func<string, string, bool, string?, IEnumerable<HotkeyItemModel>, Guid, (string Name, string Path, string? LaunchMode)?>? EditItemDialogHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
 
@@ -114,6 +124,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StartupService startupService,
         TrayIconService trayService,
         InstalledAppsService installedAppsService,
+        OsdFeedbackService osdService,
         IDropPathInspector dropInspector,
         LoggingService logger)
     {
@@ -125,6 +136,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _startupService = startupService;
         _trayService = trayService;
         _installedAppsService = installedAppsService;
+        _osdService = osdService;
         _dropInspector = dropInspector;
         _logger = logger;
 
@@ -132,6 +144,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReadOnlyReason = loadInfo.ReadOnlyReason;
         StorageModeBadge = loadInfo.Mode == StorageMode.Portable ? "포터블 모드" : "표준 모드";
         ShowCloudSyncNotice = loadInfo.IsInCloudSyncFolder;
+
+        _suppressSettingCallbacks = true;
+        try
+        {
+            AllowDuplicateWindows = ExplorerPathMatcher.ParseLaunchMode(
+                _config.Settings.DefaultLaunchMode,
+                LaunchMode.FocusExisting) == LaunchMode.NewWindow;
+            ShowVisualFeedback = _config.Settings.ShowVisualFeedback;
+        }
+        finally
+        {
+            _suppressSettingCallbacks = false;
+        }
 
         if (!string.IsNullOrWhiteSpace(loadInfo.RecoveryNotice))
             SetInlineFeedback(loadInfo.RecoveryNotice, isError: true);
@@ -164,10 +189,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public async Task LoadInstalledAppsAsync(bool forceRefresh = false)
     {
-        if (IsLoadingInstalledApps) return;
+        var wasAlreadyLoading = IsLoadingInstalledApps;
+        if (!wasAlreadyLoading)
+        {
+            IsLoadingInstalledApps = true;
+            InstalledAppsStatusText = "설치된 앱을 검색하는 중...";
+        }
 
-        IsLoadingInstalledApps = true;
-        InstalledAppsStatusText = "설치된 앱을 검색하는 중...";
         try
         {
             var apps = await _installedAppsService.GetInstalledAppsAsync(forceRefresh);
@@ -177,7 +205,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsLoadingInstalledApps = false;
+            if (!wasAlreadyLoading)
+                IsLoadingInstalledApps = false;
         }
     }
 
@@ -386,6 +415,41 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    public WindowBoundsDto? GetSavedWindowBounds() => _config.Settings.WindowBounds;
+
+    public void SaveWindowBounds(WindowBoundsDto bounds)
+    {
+        if (IsReadOnly) return;
+        if (_config.Settings.WindowBounds is { } cur &&
+            Math.Abs(cur.Left - bounds.Left) < 1 &&
+            Math.Abs(cur.Top - bounds.Top) < 1 &&
+            Math.Abs(cur.Width - bounds.Width) < 1 &&
+            Math.Abs(cur.Height - bounds.Height) < 1)
+        {
+            return;
+        }
+
+        _config.Settings.WindowBounds = bounds;
+        _configService.RequestSave(_config);
+    }
+
+    partial void OnAllowDuplicateWindowsChanged(bool value)
+    {
+        if (_suppressSettingCallbacks || IsReadOnly) return;
+
+        _config.Settings.DefaultLaunchMode = ExplorerPathMatcher.ToConfigString(
+            value ? LaunchMode.NewWindow : LaunchMode.FocusExisting);
+        _configService.RequestSave(_config);
+    }
+
+    partial void OnShowVisualFeedbackChanged(bool value)
+    {
+        if (_suppressSettingCallbacks || IsReadOnly) return;
+
+        _config.Settings.ShowVisualFeedback = value;
+        _configService.RequestSave(_config);
+    }
+
     partial void OnStartAtLoginChanged(bool value)
     {
         if (_suppressStartAtLoginCallback) return;
@@ -463,10 +527,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (item is null || IsReadOnly || !item.IsSupportedType) return;
 
         CancelActiveRecordingIfAny();
-        var edited = EditItemDialogHandler?.Invoke(item.Name, item.TargetPath, item.IsAppType, _config.Items, item.Id);
+        var edited = EditItemDialogHandler?.Invoke(
+            item.Name,
+            item.TargetPath,
+            item.IsAppType,
+            item.Model.LaunchMode,
+            _config.Items,
+            item.Id);
         if (edited is null) return;
 
         item.UpdateNameAndPath(edited.Value.Name, edited.Value.Path);
+        item.Model.LaunchMode = edited.Value.LaunchMode;
         if (item.IsAppType)
         {
             if (item.Model.IsAppsFolderTarget)
@@ -958,11 +1029,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             item.PathStatus = PathStatus.Offline;
     }
 
-    private void OnLaunchSucceeded(Guid itemId)
+    private void OnLaunchSucceeded(HotkeyItemModel model, LaunchActionKind actionKind)
     {
-        var item = Items.FirstOrDefault(x => x.Id == itemId);
+        var item = Items.FirstOrDefault(x => x.Id == model.Id);
         if (item is not null && item.PathStatus != PathStatus.Ok)
             item.PathStatus = PathStatus.Ok;
+
+        if (ShowVisualFeedback)
+        {
+            var title = item?.Name ?? model.Name;
+            var icon = item?.AppIcon;
+            _osdService.Show(title, model.IsAppType, icon, actionKind);
+        }
     }
 
     private void OnLaunchFailed(HotkeyItemModel model, LaunchResult result)

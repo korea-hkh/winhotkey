@@ -95,7 +95,13 @@ public static class ConfigSerializer
         config.Settings ??= new AppSettings();
         config.Items ??= [];
 
-        // 중복 또는 빈 GUID 방지
+        // 중복 또는 빈 GUID 방지 + v1.0 초기 빌드에서 오염된 계산 속성 키 자동 정리
+        string[] legacyComputedKeys =
+        [
+            "isFolderType", "isAppType", "isSupportedType",
+            "isSupportedFolderType", "isAppsFolderTarget",
+        ];
+
         var seenIds = new HashSet<Guid>();
         foreach (var item in config.Items)
         {
@@ -104,6 +110,14 @@ public static class ConfigSerializer
             item.Name ??= string.Empty;
             item.Type ??= "folder";
             item.TargetPath ??= string.Empty;
+
+            if (item.Extra is not null)
+            {
+                foreach (var key in legacyComputedKeys)
+                    item.Extra.Remove(key);
+                if (item.Extra.Count == 0)
+                    item.Extra = null;
+            }
         }
 
         return new ConfigDeserializeResult(config, isNewer, wasMigrated);

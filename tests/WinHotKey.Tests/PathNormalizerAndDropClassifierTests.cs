@@ -21,11 +21,11 @@ public sealed class PathNormalizerAndDropClassifierTests
     [Fact]
     public void PathNormalizer_DetectsCloudSyncPaths()
     {
-        Assert.True(PathNormalizer.IsLikelyCloudSyncPath(@"C:\Users\user\내 드라이브\04.project\hotkey"));
+        Assert.True(PathNormalizer.IsLikelyCloudSyncPath(@"C:\Users\sample\내 드라이브\projects\hotkey"));
         Assert.True(PathNormalizer.IsLikelyCloudSyncPath(@"G:\My Drive\Docs"));
         Assert.True(PathNormalizer.IsLikelyCloudSyncPath(
-            @"C:\Users\user\OneDrive\Tools",
-            getEnvVar: k => k == "OneDrive" ? @"C:\Users\user\OneDrive" : null));
+            @"C:\Users\sample\OneDrive\Tools",
+            getEnvVar: k => k == "OneDrive" ? @"C:\Users\sample\OneDrive" : null));
         Assert.True(PathNormalizer.IsLikelyCloudSyncPath(
             @"G:\Projects",
             getVolumeLabel: _ => "Google Drive"));
@@ -46,12 +46,12 @@ public sealed class PathNormalizerAndDropClassifierTests
 
         var inspector = new FakeDropInspector(
             dirs: [@"C:\Work\Alpha", @"C:\Work\Beta", @"C:\Work\Gamma"],
-            files: [@"C:\Tools\DentalDB.exe", @"C:\Work\notes.txt", @"C:\Work\readme.txt"],
+            files: [@"C:\Tools\SampleApp.exe", @"C:\Work\notes.txt", @"C:\Work\readme.txt"],
             links: new()
             {
                 [@"C:\Links\beta.lnk"] = @"C:\Work\Beta",
                 [@"C:\Links\alpha-dup.lnk"] = @"C:\Work\Alpha",
-                [@"C:\Links\exocad.lnk"] = @"C:\Tools\DentalDB.exe",
+                [@"C:\Links\sample-app.lnk"] = @"C:\Tools\SampleApp.exe",
                 [@"C:\Links\file.lnk"] = @"C:\Work\readme.txt",
                 [@"C:\Links\broken.lnk"] = null,
             });
@@ -61,8 +61,8 @@ public sealed class PathNormalizerAndDropClassifierTests
                 @"C:\Work\Beta\",
                 @"C:\Links\beta.lnk",      // 배치 내 중복 -> 1번만 추가
                 @"C:\Work\Gamma",
-                @"C:\Tools\DentalDB.exe",  // 독립 실행 파일(.exe) -> AppsToAdd
-                @"C:\Links\exocad.lnk",    // .exe 가리키는 바로가기 -> AppsToAdd (.lnk 경로 유지)
+                @"C:\Tools\SampleApp.exe",  // 독립 실행 파일(.exe) -> AppsToAdd
+                @"C:\Links\sample-app.lnk", // .exe 가리키는 바로가기 -> AppsToAdd (.lnk 경로 유지)
                 @"C:\Links\alpha-dup.lnk", // 기존 항목과 중복
                 @"C:\Work\notes.txt",      // 일반 파일 -> 무시
                 @"C:\Links\file.lnk",      // 일반 파일 가리키는 lnk -> 무시
@@ -75,8 +75,8 @@ public sealed class PathNormalizerAndDropClassifierTests
         Assert.Contains(@"C:\Work\Beta", result.FoldersToAdd);
         Assert.Contains(@"C:\Work\Gamma", result.FoldersToAdd);
         Assert.Equal(2, result.AppsToAdd.Count);
-        Assert.Contains(@"C:\Tools\DentalDB.exe", result.AppsToAdd);
-        Assert.Contains(@"C:\Links\exocad.lnk", result.AppsToAdd);
+        Assert.Contains(@"C:\Tools\SampleApp.exe", result.AppsToAdd);
+        Assert.Contains(@"C:\Links\sample-app.lnk", result.AppsToAdd);
         Assert.Single(result.DuplicateItemIds);
         Assert.Equal(existingId, result.DuplicateItemIds[0]);
         Assert.Equal(3, result.UnsupportedCount);

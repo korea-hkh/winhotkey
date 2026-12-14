@@ -13,7 +13,7 @@
     <AssemblyName>WinHotKey</AssemblyName>
     <RootNamespace>WinHotKey</RootNamespace>
     <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Authors>WinHotKey</Authors>
     <Product>WinHotKey</Product>
     <Description>Windows 전역 폴더 단축키 런처</Description>

@@ -15,6 +15,8 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="표시 이름" FontWeight="SemiBold" Margin="0,0,0,6" />
@@ -28,7 +30,7 @@
                    Text="폴더 경로 (환경 변수 사용 가능, 예: %USERPROFILE%\Downloads)"
                    FontWeight="SemiBold"
                    Margin="0,0,0,6" />
-        <Grid Grid.Row="3" Margin="0,0,0,8">
+        <Grid Grid.Row="3" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -43,15 +45,25 @@
                     Click="OnBrowseClick" />
         </Grid>
 
+        <TextBlock Grid.Row="4" Text="단축키 실행 동작 (F-11)" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <ComboBox x:Name="LaunchModeComboBox"
+                  Grid.Row="5"
+                  Margin="0,0,0,10"
+                  AutomationProperties.Name="단축키 실행 동작">
+            <ComboBoxItem Tag="" Content="전역 기본값 따름" />
+            <ComboBoxItem Tag="focusExisting" Content="중복 방지 — 열린 창으로 이동 (실행 중인 .exe 앱은 최소화 토글)" />
+            <ComboBoxItem Tag="newWindow" Content="새 창 중복 허용 (항상 새로 열기)" />
+        </ComboBox>
+
         <TextBlock x:Name="ErrorTextBlock"
-                   Grid.Row="4"
+                   Grid.Row="6"
                    Foreground="#D13438"
                    FontSize="12"
                    TextWrapping="Wrap"
                    Visibility="Collapsed"
                    Margin="0,0,0,12" />
 
-        <StackPanel Grid.Row="5"
+        <StackPanel Grid.Row="7"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Margin="0,6,0,0">

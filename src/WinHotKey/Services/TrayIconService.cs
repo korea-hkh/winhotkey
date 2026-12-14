@@ -18,6 +18,7 @@ public sealed class TrayIconService : IDisposable
 
     private readonly WinForms.NotifyIcon _notifyIcon;
     private readonly WinForms.ContextMenuStrip _menu;
+    private readonly System.Drawing.Font _boldMenuFont;
     private readonly DrawingIcon _normalIcon;
     private readonly DrawingIcon _pausedIcon;
     private readonly Func<IReadOnlyList<QuickOpenEntry>> _quickOpenProvider;
@@ -40,6 +41,7 @@ public sealed class TrayIconService : IDisposable
         _pausedIcon = LoadEmbeddedIcon("WinHotKey.Assets.tray-paused.ico");
 
         _menu = new WinForms.ContextMenuStrip();
+        _boldMenuFont = new System.Drawing.Font(_menu.Font, System.Drawing.FontStyle.Bold);
         _menu.Opening += OnMenuOpening;
 
         _notifyIcon = new WinForms.NotifyIcon
@@ -80,10 +82,12 @@ public sealed class TrayIconService : IDisposable
 
     private void OnMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        _menu.Items.Clear();
+        DisposeMenuItems();
 
-        var openSettings = new WinForms.ToolStripMenuItem("설정 열기");
-        openSettings.Font = new System.Drawing.Font(openSettings.Font, System.Drawing.FontStyle.Bold);
+        var openSettings = new WinForms.ToolStripMenuItem("설정 열기")
+        {
+            Font = _boldMenuFont,
+        };
         openSettings.Click += (_, _) => OpenSettingsRequested?.Invoke();
         _menu.Items.Add(openSettings);
 
@@ -140,6 +144,16 @@ public sealed class TrayIconService : IDisposable
         return System.Drawing.SystemIcons.Application;
     }
 
+    private void DisposeMenuItems()
+    {
+        for (var i = _menu.Items.Count - 1; i >= 0; i--)
+        {
+            var item = _menu.Items[i];
+            _menu.Items.RemoveAt(i);
+            item.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -148,7 +162,9 @@ public sealed class TrayIconService : IDisposable
         _menu.Opening -= OnMenuOpening;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        DisposeMenuItems();
         _menu.Dispose();
+        _boldMenuFont.Dispose();
         _normalIcon.Dispose();
         _pausedIcon.Dispose();
     }
