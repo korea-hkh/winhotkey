@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WinHotKey.Core;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 
 namespace WinHotKey.Views;
@@ -48,9 +49,11 @@ public partial class OsdOverlayWindow : Window
         TitleText.Text = title;
         ActionBadgeText.Text = actionKind switch
         {
-            LaunchActionKind.Focused => "기존 창으로 포커스",
-            LaunchActionKind.Minimized => "창 최소화",
-            _ => isUrl ? "웹사이트 열기" : isApp ? "응용프로그램 실행" : "폴더 열기",
+            LaunchActionKind.Focused => Strings.Get("Osd.Focused"),
+            LaunchActionKind.Minimized => Strings.Get("Osd.Minimized"),
+            _ => isUrl
+                ? Strings.Get("Osd.OpenUrl")
+                : isApp ? Strings.Get("Osd.LaunchApp") : Strings.Get("Osd.OpenFolder"),
         };
 
         if (icon is not null)

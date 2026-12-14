@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 using WinHotKey.Services;
 
@@ -28,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly RecordingSession _recordingSession = new();
     private readonly DispatcherTimer _recordingTimer;
 
+    private readonly StorageMode _storageMode;
     private IReadOnlyList<InstalledAppInfo> _allInstalledApps = [];
     private bool _suppressStartAtLoginCallback;
     private bool _suppressSettingCallbacks;
@@ -43,7 +45,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isLoadingInstalledApps;
 
     [ObservableProperty]
-    private string _installedAppsStatusText = "불러오는 중...";
+    private string _installedAppsStatusText = Strings.Get("AddPopup.StatusLoading");
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
@@ -63,6 +65,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(ImportConfigCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(FixStartupMismatchCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SetLanguageCommand))]
     private bool _isReadOnly;
 
     [ObservableProperty]
@@ -105,9 +108,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _storageModeBadge;
 
     [ObservableProperty]
-    private string _activeCountSummary = "0개 활성 중";
+    private string _activeCountSummary = Strings.Format("Summary.Active", 0);
 
     public bool CanEdit => !IsReadOnly;
+    public bool IsKorean => Strings.Instance.IsKorean;
+    public bool IsEnglish => Strings.Instance.IsEnglish;
     public string AppVersionText => "WinHotKey 1.1";
     public LaunchMode EffectiveDefaultLaunchMode =>
         AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
@@ -147,9 +152,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _dropInspector = dropInspector;
         _logger = logger;
 
+        _storageMode = loadInfo.Mode;
         IsReadOnly = loadInfo.IsReadOnly;
         ReadOnlyReason = loadInfo.ReadOnlyReason;
-        StorageModeBadge = loadInfo.Mode == StorageMode.Portable ? "포터블 모드" : "표준 모드";
+        StorageModeBadge = GetStorageModeBadgeText();
         ShowCloudSyncNotice = loadInfo.IsInCloudSyncFolder;
 
         _suppressSettingCallbacks = true;
@@ -185,9 +191,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.LaunchSucceeded += OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed += OnLaunchFailed;
         _installedAppsService.AppsCacheUpdated += OnInstalledAppsCacheUpdated;
+        Strings.Instance.LanguageChanged += OnAppLanguageChanged;
 
         UpdateActiveCountSummary();
     }
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void SetLanguage(string? languageCode)
+    {
+        if (IsReadOnly) return;
+
+        var target = Strings.ParseLanguageCode(languageCode);
+        var normalizedCode = Strings.ToCode(target);
+        var changed = Strings.Instance.CurrentLanguage != target;
+
+        _config.Settings.Language = normalizedCode;
+        if (changed)
+            Strings.Instance.SetLanguage(target);
+
+        _configService.RequestSave(_config);
+        SetInlineFeedback(Strings.Get("Feedback.LanguageChanged"), isError: false);
+    }
+
+    private void OnAppLanguageChanged(AppLanguage _)
+    {
+        OnPropertyChanged(nameof(IsKorean));
+        OnPropertyChanged(nameof(IsEnglish));
+        StorageModeBadge = GetStorageModeBadgeText();
+        UpdateActiveCountSummary();
+        RebuildFilteredInstalledApps();
+        _trayService.RefreshLocalization();
+
+        foreach (var item in Items)
+            item.RefreshLocalization();
+    }
+
+    private string GetStorageModeBadgeText() =>
+        _storageMode == StorageMode.Portable
+            ? Strings.Get("Storage.Portable")
+            : Strings.Get("Storage.Standard");
 
     partial void OnAppSearchQueryChanged(string value)
     {
@@ -200,7 +242,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!wasAlreadyLoading)
         {
             IsLoadingInstalledApps = true;
-            InstalledAppsStatusText = "설치된 앱을 검색하는 중...";
+            InstalledAppsStatusText = Strings.Get("AddPopup.Searching");
         }
 
         try
@@ -235,7 +277,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             SelectedItem = existing;
             ScrollToItemHandler?.Invoke(existing);
-            SetInlineFeedback($"이미 등록된 응용프로그램입니다 ('{existing.Name}').", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.AppDuplicate", existing.Name), isError: true);
             return;
         }
 
@@ -260,7 +302,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _configService.RequestSave(_config);
         UpdateActiveCountSummary();
-        SetInlineFeedback($"'{vm.Name}' 앱을 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.AppAdded", vm.Name), isError: false);
     }
 
     private void RebuildFilteredInstalledApps()
@@ -274,15 +316,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (_allInstalledApps.Count == 0)
         {
-            InstalledAppsStatusText = "감지된 앱이 없습니다.";
+            InstalledAppsStatusText = Strings.Get("AddPopup.StatusNone");
         }
         else if (string.IsNullOrWhiteSpace(AppSearchQuery))
         {
-            InstalledAppsStatusText = $"총 {_allInstalledApps.Count}개";
+            InstalledAppsStatusText = Strings.Format("AddPopup.StatusTotal", _allInstalledApps.Count);
         }
         else
         {
-            InstalledAppsStatusText = $"검색 결과 {FilteredInstalledApps.Count}개 / {_allInstalledApps.Count}개";
+            InstalledAppsStatusText = Strings.Format("AddPopup.StatusFiltered", FilteredInstalledApps.Count, _allInstalledApps.Count);
         }
     }
 
@@ -385,7 +427,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 _trayService.ShowBalloon(
                     "WinHotKey",
-                    $"{failed.Count}개 단축키가 다른 앱과 충돌하여 등록되지 않았습니다. 설정에서 확인하세요.",
+                    Strings.Format("Tray.Balloon.ResumeConflicts", failed.Count),
                     isWarning: true);
             }
         }
@@ -486,15 +528,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (value && ShowCloudSyncNotice)
             {
-                SetInlineFeedback(
-                    "동기화 폴더 안에서는 로그인 직후 자동 실행이 지연되거나 실패할 수 있습니다. 로컬 폴더(예: C:\\Tools\\WinHotKey) 배치를 권장합니다.",
-                    isError: false);
+                SetInlineFeedback(Strings.Get("Feedback.StartupCloudWarning"), isError: false);
             }
         }
         catch (Exception ex)
         {
             _logger.Warn("startup.toggle_failed", $"ex=\"{ex.Message}\"");
-            SetInlineFeedback($"자동 실행 설정에 실패했습니다: {ex.Message}", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.StartupToggleFailed", ex.Message), isError: true);
         }
     }
 
@@ -548,7 +588,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         ApplyAllHotkeysAndUpdateStatus();
         _configService.RequestSave(_config);
-        SetInlineFeedback($"'{target.Name}' 항목을 삭제했습니다.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.ItemRemoved", target.Name), isError: false);
     }
 
     private bool CanRemoveSelected() => CanEdit && SelectedItem is not null;
@@ -600,7 +640,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         _pathHealthService.Recheck(item.Model);
         _configService.RequestSave(_config);
-        SetInlineFeedback($"'{item.Name}' 항목을 수정했습니다.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.ItemUpdated", item.Name), isError: false);
     }
 
     [RelayCommand]
@@ -610,15 +650,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (IsUserPaused)
         {
-            SetInlineFeedback("단축키 일시 중지 상태입니다. 먼저 일시 중지를 해제해 주세요.", isError: false);
+            SetInlineFeedback(Strings.Get("Feedback.RetryPaused"), isError: false);
             return;
         }
 
         ApplyAllHotkeysAndUpdateStatus();
         if (item.HotkeyStatus == HotkeyStatus.Active)
-            SetInlineFeedback($"'{item.Name}' 단축키 등록을 복구했습니다.", isError: false);
+            SetInlineFeedback(Strings.Format("Feedback.RetrySuccess", item.Name), isError: false);
         else
-            SetInlineFeedback("다른 앱에서 아직 해당 단축키를 사용 중입니다.", isError: true);
+            SetInlineFeedback(Strings.Get("Feedback.RetryStillBusy"), isError: true);
     }
 
     [RelayCommand]
@@ -640,11 +680,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             HasStartupPathMismatch = false;
             StartupMismatchPath = null;
             _configService.RequestSave(_config);
-            SetInlineFeedback("자동 실행 경로를 현재 위치로 변경했습니다.", isError: false);
+            SetInlineFeedback(Strings.Get("Feedback.StartupMismatchFixed"), isError: false);
         }
         catch (Exception ex)
         {
-            SetInlineFeedback($"자동 실행 경로 변경 실패: {ex.Message}", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.StartupMismatchFailed", ex.Message), isError: true);
         }
     }
 
@@ -668,12 +708,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var writer = new AtomicFileWriter();
             writer.Write(exportPath, bytes);
             _logger.Info("config.exported", $"path=\"{exportPath}\" items={_config.Items.Count}");
-            SetInlineFeedback($"설정을 내보냈습니다 ({Path.GetFileName(exportPath)}).", isError: false);
+            SetInlineFeedback(Strings.Format("Feedback.ExportSuccess", Path.GetFileName(exportPath)), isError: false);
         }
         catch (Exception ex)
         {
             _logger.Warn("config.export_failed", $"ex=\"{ex.Message}\"");
-            SetInlineFeedback($"설정 내보내기에 실패했습니다: {ex.Message}", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.ExportFailed", ex.Message), isError: true);
         }
     }
 
@@ -692,13 +732,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var fileInfo = new FileInfo(importPath);
             if (!fileInfo.Exists)
             {
-                SetInlineFeedback("선택한 설정 파일을 찾을 수 없습니다.", isError: true);
+                SetInlineFeedback(Strings.Get("Feedback.ImportNotFound"), isError: true);
                 return;
             }
 
             if (fileInfo.Length > 5 * 1024 * 1024)
             {
-                SetInlineFeedback("설정 파일 크기가 너무 큽니다 (최대 5MB).", isError: true);
+                SetInlineFeedback(Strings.Get("Feedback.ImportTooLarge"), isError: true);
                 return;
             }
 
@@ -713,19 +753,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var plan = ConfigImportPlanner.PlanImport(_config, json, mode.Value);
             if (!plan.Success || plan.ResultingConfig is null)
             {
-                SetInlineFeedback(plan.ErrorMessage ?? "설정을 가져오지 못했습니다.", isError: true);
+                SetInlineFeedback(plan.ErrorMessage ?? Strings.Get("Feedback.ImportFailed"), isError: true);
                 return;
             }
 
             ApplyImportedConfig(plan.ResultingConfig);
 
-            var details = new List<string> { $"{plan.AddedCount}개 항목을 가져왔습니다" };
+            var details = new List<string> { Strings.Format("Feedback.ImportAdded", plan.AddedCount) };
             if (plan.SkippedDuplicateCount > 0)
-                details.Add($"중복 {plan.SkippedDuplicateCount}개 제외");
+                details.Add(Strings.Format("Feedback.ImportSkippedDup", plan.SkippedDuplicateCount));
             if (plan.ClearedHotkeyCount > 0)
-                details.Add($"충돌·차단 단축키 {plan.ClearedHotkeyCount}개 해제");
+                details.Add(Strings.Format("Feedback.ImportClearedHotkeys", plan.ClearedHotkeyCount));
             if (plan.RejectedUnsafeCount > 0)
-                details.Add($"유효하지 않은 항목 {plan.RejectedUnsafeCount}개 차단");
+                details.Add(Strings.Format("Feedback.ImportRejectedUnsafe", plan.RejectedUnsafeCount));
 
             _logger.Info("config.imported", $"mode={mode} added={plan.AddedCount} skipped={plan.SkippedDuplicateCount} cleared={plan.ClearedHotkeyCount} rejected={plan.RejectedUnsafeCount}");
             SetInlineFeedback(string.Join(" · ", details) + ".", isError: false);
@@ -733,7 +773,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Warn("config.import_failed", $"ex=\"{ex.Message}\"");
-            SetInlineFeedback($"설정 가져오기에 실패했습니다: {ex.Message}", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.ImportFailedDetail", ex.Message), isError: true);
         }
     }
 
@@ -741,6 +781,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _config.Settings.DefaultLaunchMode = imported.Settings.DefaultLaunchMode;
         _config.Settings.ShowVisualFeedback = imported.Settings.ShowVisualFeedback;
+        _config.Settings.Language = Strings.NormalizeLanguageCode(imported.Settings.Language);
+        Strings.Instance.SetLanguageCode(_config.Settings.Language);
 
         _suppressSettingCallbacks = true;
         try
@@ -778,7 +820,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsReadOnly)
         {
-            SetInlineFeedback("읽기 전용 모드에서는 항목을 추가할 수 없습니다.", isError: true);
+            SetInlineFeedback(Strings.Get("Feedback.ReadOnlyDrop"), isError: true);
             return;
         }
 
@@ -857,19 +899,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var parts = new List<string>();
         if (result.FoldersToAdd.Count > 0)
-            parts.Add($"{result.FoldersToAdd.Count}개 폴더");
+            parts.Add(Strings.Format("Feedback.DropFolders", result.FoldersToAdd.Count));
         if (result.AppsToAdd.Count > 0)
-            parts.Add($"{result.AppsToAdd.Count}개 응용프로그램");
+            parts.Add(Strings.Format("Feedback.DropApps", result.AppsToAdd.Count));
         if (result.UrlsToAdd.Count > 0)
-            parts.Add($"{result.UrlsToAdd.Count}개 웹사이트");
+            parts.Add(Strings.Format("Feedback.DropUrls", result.UrlsToAdd.Count));
 
         var messageParts = new List<string>();
         if (parts.Count > 0)
-            messageParts.Add($"{string.Join(", ", parts)}을(를) 추가했습니다.");
+            messageParts.Add(Strings.Format("Feedback.DropAdded", string.Join(", ", parts)));
         if (result.DuplicateItemIds.Count > 0)
-            messageParts.Add("이미 등록된 대상입니다.");
+            messageParts.Add(Strings.Get("Feedback.DropDuplicate"));
         if (result.UnsupportedCount > 0)
-            messageParts.Add("폴더, 실행 파일(.exe/.lnk), 웹사이트(.url)만 지원합니다.");
+            messageParts.Add(Strings.Get("Feedback.DropUnsupported"));
 
         if (messageParts.Count > 0)
             SetInlineFeedback(string.Join(" ", messageParts), isError: totalAdded == 0);
@@ -879,13 +921,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsReadOnly)
         {
-            SetInlineFeedback("읽기 전용 모드에서는 항목을 추가할 수 없습니다.", isError: true);
+            SetInlineFeedback(Strings.Get("Feedback.ReadOnlyDrop"), isError: true);
             return;
         }
 
         if (!UrlNormalizer.TryNormalize(rawText, out var safeUrl, out var error))
         {
-            SetInlineFeedback(error ?? "올바른 웹사이트 주소가 아닙니다.", isError: true);
+            SetInlineFeedback(error ?? Strings.Get("Feedback.InvalidUrl"), isError: true);
             return;
         }
 
@@ -1045,7 +1087,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var rollbackFailed = _hotkeyService.ApplyAll(rollbackDesired);
             UpdateItemStatusesAfterApply(rollbackFailed);
 
-            feedback = "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다. 기존 단축키를 유지합니다.";
+            feedback = Strings.Get("Feedback.HotkeyOsConflict");
             isError = true;
         }
         else
@@ -1057,8 +1099,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             _configService.RequestSave(_config);
             feedback = isClear
-                ? $"'{item.Name}'의 단축키를 해제했습니다."
-                : $"'{item.Name}'에 {item.ShortcutDisplayText} 단축키를 설정했습니다.";
+                ? Strings.Format("Feedback.HotkeyCleared", item.Name)
+                : Strings.Format("Feedback.HotkeySet", item.Name, item.ShortcutDisplayText);
         }
 
         _recordingSession.CompleteCommit(feedback);
@@ -1073,7 +1115,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             SelectedItem = existing;
             ScrollToItemHandler?.Invoke(existing);
-            SetInlineFeedback("이미 등록된 폴더입니다.", isError: true);
+            SetInlineFeedback(Strings.Get("Feedback.FolderDuplicate"), isError: true);
             return;
         }
 
@@ -1095,7 +1137,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _pathHealthService.Recheck(model);
         _configService.RequestSave(_config);
         UpdateActiveCountSummary();
-        SetInlineFeedback($"'{vm.Name}' 폴더를 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.FolderAdded", vm.Name), isError: false);
     }
 
     private void AddOrHighlightAppFile(string filePath)
@@ -1107,7 +1149,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             SelectedItem = existing;
             ScrollToItemHandler?.Invoke(existing);
-            SetInlineFeedback($"이미 등록된 응용프로그램입니다 ('{existing.Name}').", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.AppDuplicate", existing.Name), isError: true);
             return;
         }
 
@@ -1134,14 +1176,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _pathHealthService.Recheck(model);
         _configService.RequestSave(_config);
         UpdateActiveCountSummary();
-        SetInlineFeedback($"'{vm.Name}' 프로그램을 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.ProgramAdded", vm.Name), isError: false);
     }
 
     private void AddOrHighlightUrl(string rawUrl, string? customName)
     {
         if (!UrlNormalizer.TryNormalize(rawUrl, out var safeUrl, out var error))
         {
-            SetInlineFeedback(error ?? "올바른 웹사이트 주소가 아닙니다.", isError: true);
+            SetInlineFeedback(error ?? Strings.Get("Feedback.InvalidUrl"), isError: true);
             return;
         }
 
@@ -1150,7 +1192,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             SelectedItem = existing;
             ScrollToItemHandler?.Invoke(existing);
-            SetInlineFeedback($"이미 등록된 웹사이트입니다 ('{existing.Name}').", isError: true);
+            SetInlineFeedback(Strings.Format("Feedback.UrlDuplicate", existing.Name), isError: true);
             return;
         }
 
@@ -1175,7 +1217,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _configService.RequestSave(_config);
         UpdateActiveCountSummary();
-        SetInlineFeedback($"'{vm.Name}' 웹사이트를 추가했습니다. 단축키 칸을 클릭해 키를 지정하세요.", isError: false);
+        SetInlineFeedback(Strings.Format("Feedback.UrlAdded", vm.Name), isError: false);
     }
 
     private void OnItemEnabledToggled(HotkeyItemViewModel item)
@@ -1244,15 +1286,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsUserPaused)
         {
-            ActiveCountSummary = "일시 중지됨";
+            ActiveCountSummary = Strings.Get("Summary.Paused");
             return;
         }
 
         var active = Items.Count(x => x.HotkeyStatus == HotkeyStatus.Active);
         var conflicts = Items.Count(x => x.HotkeyStatus == HotkeyStatus.Conflict);
         ActiveCountSummary = conflicts > 0
-            ? $"{active}개 활성 중 · {conflicts}개 충돌"
-            : $"{active}개 활성 중";
+            ? Strings.Format("Summary.ActiveConflict", active, conflicts)
+            : Strings.Format("Summary.Active", active);
     }
 
     private void OnPathStatusUpdated(string normalizedPath, PathStatus status)
@@ -1300,14 +1342,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OnLaunchFailed(HotkeyItemModel model, LaunchResult result)
     {
         var title = model.IsUrlType
-            ? "웹사이트 열기 실패"
-            : model.IsAppType ? "응용프로그램 실행 실패" : "폴더 열기 실패";
-        var targetLabel = model.IsUrlType
-            ? "웹사이트"
-            : model.IsAppType ? "응용프로그램" : "폴더";
+            ? Strings.Get("Tray.Balloon.LaunchFailed.UrlTitle")
+            : model.IsAppType
+                ? Strings.Get("Tray.Balloon.LaunchFailed.AppTitle")
+                : Strings.Get("Tray.Balloon.LaunchFailed.FolderTitle");
+        var hint = result.ErrorMessage ?? Strings.Get("Tray.Balloon.LaunchFailed.DefaultHint");
+        var bodyKey = model.IsUrlType
+            ? "Tray.Balloon.LaunchFailed.UrlBody"
+            : model.IsAppType
+                ? "Tray.Balloon.LaunchFailed.AppBody"
+                : "Tray.Balloon.LaunchFailed.FolderBody";
         _trayService.ShowBalloon(
             title,
-            $"'{model.Name}' {targetLabel}을(를) 실행하지 못했습니다. ({result.ErrorMessage ?? "대상을 확인하세요"})",
+            Strings.Format(bodyKey, model.Name, hint),
             isWarning: true);
 
         _pathHealthService.Recheck(model);
@@ -1346,5 +1393,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.LaunchSucceeded -= OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed -= OnLaunchFailed;
         _installedAppsService.AppsCacheUpdated -= OnInstalledAppsCacheUpdated;
+        Strings.Instance.LanguageChanged -= OnAppLanguageChanged;
     }
 }

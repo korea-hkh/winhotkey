@@ -2,6 +2,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 
 namespace WinHotKey.ViewModels;
@@ -87,19 +88,21 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     public bool HasPathWarning => !IsSupportedType || IsPathMissing || IsPathOffline;
     public bool ShowUrlSubtitle => IsUrlType && !HasPathWarning;
     public string NameAreaTooltip => IsUrlType
-        ? $"{TargetPath}\n(더블클릭하여 주소 수정)"
-        : $"{TargetPath}\n(더블클릭하여 바로 실행)";
+        ? Strings.Format("Item.Tooltip.Url", TargetPath)
+        : Strings.Format("Item.Tooltip.Launch", TargetPath);
 
     public string PathWarningText
     {
         get
         {
             if (!IsSupportedType)
-                return $"지원하지 않는 항목 형식입니다 ({Model.Type})";
+                return Strings.Format("Item.Warning.Unsupported", Model.Type);
             if (IsPathMissing)
-                return IsUrlType ? "올바르지 않은 URL 주소" : IsAppType ? "응용프로그램을 찾을 수 없음" : "폴더를 찾을 수 없음";
+                return IsUrlType
+                    ? Strings.Get("Item.Warning.MissingUrl")
+                    : IsAppType ? Strings.Get("Item.Warning.MissingApp") : Strings.Get("Item.Warning.MissingFolder");
             if (IsPathOffline)
-                return "드라이브 연결 대기 중";
+                return Strings.Get("Item.Warning.Offline");
             return string.Empty;
         }
     }
@@ -120,11 +123,13 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
         get
         {
             if (IsRecording)
-                return string.IsNullOrWhiteSpace(RecordingPreviewText) ? "키 입력 중..." : RecordingPreviewText;
+                return string.IsNullOrWhiteSpace(RecordingPreviewText)
+                    ? Strings.Get("Recorder.PressKeys")
+                    : RecordingPreviewText;
 
             var combo = Model.ToKeyCombination();
             return combo is null
-                ? "단축키 없음"
+                ? Strings.Get("Recorder.NoHotkey")
                 : KeyFormatter.Format(combo, Win32KeyboardLayoutProvider.Instance);
         }
     }
@@ -134,17 +139,18 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
         get
         {
             if (!IsSupportedType)
-                return "지원하지 않는 형식입니다.";
+                return Strings.Get("Recorder.Tooltip.Unsupported");
             if (IsConflict)
-                return "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다. 재시도하거나 다른 키를 지정해 주세요.";
+                return Strings.Get("Recorder.Tooltip.Conflict");
             if (IsNoHotkey)
-                return "클릭하여 단축키를 지정하세요.";
-            return "클릭하여 단축키를 변경하거나 Backspace/Delete로 해제하세요.";
+                return Strings.Get("Recorder.Tooltip.NoHotkey");
+            return Strings.Get("Recorder.Tooltip.Assigned");
         }
     }
 
     public string AutomationItemName =>
-        $"{Name}, 단축키 {ShortcutDisplayText}{(HasPathWarning ? $", {PathWarningText}" : string.Empty)}";
+        Strings.Format("Item.AutomationFormat", Name, ShortcutDisplayText) +
+        (HasPathWarning ? $", {PathWarningText}" : string.Empty);
 
     partial void OnEnabledChanged(bool value)
     {
@@ -179,6 +185,15 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
 
     public void RefreshShortcutDisplay()
     {
+        OnPropertyChanged(nameof(ShortcutDisplayText));
+        OnPropertyChanged(nameof(ShortcutTooltip));
+        OnPropertyChanged(nameof(AutomationItemName));
+    }
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(NameAreaTooltip));
+        OnPropertyChanged(nameof(PathWarningText));
         OnPropertyChanged(nameof(ShortcutDisplayText));
         OnPropertyChanged(nameof(ShortcutTooltip));
         OnPropertyChanged(nameof(AutomationItemName));

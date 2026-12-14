@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using WinHotKey.Core;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Services;
 
@@ -13,7 +14,7 @@ public sealed class UrlLaunchStrategy : IFolderLaunchStrategy
             return new LaunchResult(
                 false,
                 PathStatus.Missing,
-                ErrorMessage: error ?? "유효하지 않은 웹사이트 주소입니다.",
+                ErrorMessage: error ?? Strings.Get("Launch.InvalidUrl"),
                 ActionKind: LaunchActionKind.Failed);
         }
 

@@ -1,4 +1,5 @@
 using WinHotKey.Core;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 
 namespace WinHotKey.Services;
@@ -26,7 +27,7 @@ public sealed class FocusOrOpenFolderStrategy : IFolderLaunchStrategy
     public LaunchResult Launch(string expandedPath)
     {
         if (string.IsNullOrWhiteSpace(expandedPath))
-            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: "경로가 비어 있습니다.", ActionKind: LaunchActionKind.Failed);
+            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: Strings.Get("Launch.EmptyPath"), ActionKind: LaunchActionKind.Failed);
 
         // 먼저 폴더 존재 여부를 STA 워커 내부에서 확인 (삭제된 경로에 대한 오동작 방지)
         if (!Directory.Exists(expandedPath))
@@ -35,7 +36,7 @@ public sealed class FocusOrOpenFolderStrategy : IFolderLaunchStrategy
                 false,
                 PathStatus.Missing,
                 Win32ErrorCode: 2,
-                ErrorMessage: "폴더를 찾을 수 없습니다.",
+                ErrorMessage: Strings.Get("Launch.FolderNotFound"),
                 ActionKind: LaunchActionKind.Failed);
         }
 

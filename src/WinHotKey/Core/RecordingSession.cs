@@ -1,4 +1,5 @@
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Core;
 
@@ -64,11 +65,11 @@ public sealed class RecordingSession
                 return new RecordingTransition(
                     State: RecordingState.Recording,
                     StartOrResetTimer: true,
-                    FeedbackMessage: "Win 키 조합은 지원하지 않습니다. Ctrl·Alt·Shift 조합을 사용해 주세요.",
+                    FeedbackMessage: Strings.Get("Recording.WinUnsupported"),
                     TargetItemId: itemId);
 
             case CaptureActionKind.Cancel:
-                return TransitionToIdle("녹화가 취소되었습니다.");
+                return TransitionToIdle(Strings.Get("Recording.Cancelled"));
 
             case CaptureActionKind.Clear:
                 State = RecordingState.Committing;
@@ -94,7 +95,7 @@ public sealed class RecordingSession
 
                     ValidationOutcome.Warning => TransitionToPendingConfirm(
                         action.Combination,
-                        validation.Reason ?? "다른 앱과 단축키가 겹칠 수 있습니다. 계속 등록할까요?"),
+                        validation.Reason ?? Strings.Get("Recording.WarnDefault")),
 
                     ValidationOutcome.Ok => TransitionToCommitting(action.Combination),
 
@@ -112,7 +113,7 @@ public sealed class RecordingSession
             return new RecordingTransition(State);
 
         if (!accepted || PendingCombination is null)
-            return TransitionToIdle("단축키 등록을 취소했습니다.");
+            return TransitionToIdle(Strings.Get("Recording.ConfirmCancelled"));
 
         var combo = PendingCombination;
         return TransitionToCommitting(combo);
@@ -132,7 +133,7 @@ public sealed class RecordingSession
         if (State != RecordingState.Recording)
             return new RecordingTransition(State);
 
-        return TransitionToIdle("입력이 없어 단축키 녹화가 취소되었습니다.");
+        return TransitionToIdle(Strings.Get("Recording.Timeout"));
     }
 
     public RecordingTransition CompleteCommit(string? feedbackMessage = null)

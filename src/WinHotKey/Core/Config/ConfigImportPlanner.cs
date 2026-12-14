@@ -1,3 +1,5 @@
+using WinHotKey.Core.Localization;
+
 namespace WinHotKey.Core.Config;
 
 public enum ConfigImportMode
@@ -30,14 +32,14 @@ public static class ConfigImportPlanner
         }
         catch (Exception ex)
         {
-            return new ConfigImportPlan(false, $"설정 파일 형식이 올바르지 않습니다: {ex.Message}", null);
+            return new ConfigImportPlan(false, Strings.Format("Config.ImportInvalidFormat", ex.Message), null);
         }
 
         if (parsed.IsNewerUnsupportedSchema)
         {
             return new ConfigImportPlan(
                 false,
-                $"현재 앱보다 최신 스키마 버전(v{parsed.Config.SchemaVersion})의 백업 파일은 가져올 수 없습니다.",
+                Strings.Format("Config.ImportNewerSchema", parsed.Config.SchemaVersion),
                 null);
         }
 
@@ -57,6 +59,9 @@ public static class ConfigImportPlanner
                 ShowVisualFeedback = mode == ConfigImportMode.Replace
                     ? imported.Settings.ShowVisualFeedback
                     : currentConfig.Settings.ShowVisualFeedback,
+                Language = mode == ConfigImportMode.Replace
+                    ? Strings.NormalizeLanguageCode(imported.Settings.Language)
+                    : Strings.NormalizeLanguageCode(currentConfig.Settings.Language),
             },
             Items = [],
         };

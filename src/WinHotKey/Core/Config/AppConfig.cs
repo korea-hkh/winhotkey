@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Core.Config;
 
@@ -21,6 +22,7 @@ public sealed class AppSettings
     public string DefaultLaunchMode { get; set; } = "focusExisting";
     public bool ShowVisualFeedback { get; set; }
     public bool HasShownTrayHint { get; set; }
+    public string Language { get; set; } = Strings.CodeKorean;
     public WindowBoundsDto? WindowBounds { get; set; }
 
     [JsonExtensionData]

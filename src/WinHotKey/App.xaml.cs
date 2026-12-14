@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using WinHotKey.Core;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 using WinHotKey.Services;
 using WinHotKey.ViewModels;
@@ -56,9 +57,10 @@ public partial class App : Application
         _logger = new LoggingService();
         _logger.Info("app.start", $"version=1.1.0 minimized={isMinimized}");
 
-        // 5. 설정 저장 모드 결정 및 로드/복구
+        // 5. 설정 저장 모드 결정 및 로드/복구 + UI 언어 초기화
         _configService = new ConfigService(logger: _logger);
         var loadInfo = _configService.InitializeAndLoad();
+        Strings.Instance.SetLanguageCode(loadInfo.Config.Settings.Language);
 
         // 6. 숨김 최상위 메시지 창 + 전역 단축키 서비스
         var messageWindow = new HiddenMessageWindow();
@@ -174,7 +176,7 @@ public partial class App : Application
                 {
                     _trayService?.ShowBalloon(
                         "WinHotKey",
-                        "시스템 트레이에서 계속 실행 중입니다. 종료하려면 트레이 아이콘을 우클릭하세요.");
+                        Strings.Get("Tray.Balloon.FirstHide"));
                 });
         }
 
@@ -245,8 +247,8 @@ public partial class App : Application
     {
         _logger?.Error("unhandled.dispatcher", $"ex=\"{e.Exception}\"");
         MessageBox.Show(
-            $"예기치 않은 오류가 발생했습니다.\n{e.Exception.Message}",
-            "WinHotKey 오류",
+            Strings.Format("Error.UnhandledMessage", e.Exception.Message),
+            Strings.Get("Error.UnhandledTitle"),
             MessageBoxButton.OK,
             MessageBoxImage.Error);
         e.Handled = true;

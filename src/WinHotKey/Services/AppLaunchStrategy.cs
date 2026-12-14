@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Services;
 
@@ -10,7 +11,7 @@ public sealed class AppLaunchStrategy : IFolderLaunchStrategy
     public LaunchResult Launch(string expandedPath)
     {
         if (string.IsNullOrWhiteSpace(expandedPath))
-            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: "응용프로그램 경로가 비어 있습니다.");
+            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: Strings.Get("Launch.EmptyAppPath"));
 
         try
         {
@@ -18,7 +19,7 @@ public sealed class AppLaunchStrategy : IFolderLaunchStrategy
             {
                 var aumid = expandedPath[HotkeyItemModel.AppsFolderPrefix.Length..].Trim();
                 if (string.IsNullOrWhiteSpace(aumid))
-                    return new LaunchResult(false, PathStatus.Missing, ErrorMessage: "앱 식별자가 올바르지 않습니다.");
+                    return new LaunchResult(false, PathStatus.Missing, ErrorMessage: Strings.Get("Launch.InvalidAppId"));
 
                 var psi = new ProcessStartInfo
                 {
@@ -37,7 +38,7 @@ public sealed class AppLaunchStrategy : IFolderLaunchStrategy
                     false,
                     PathStatus.Missing,
                     Win32ErrorCode: 2,
-                    ErrorMessage: "응용프로그램을 찾을 수 없습니다.");
+                    ErrorMessage: Strings.Get("Launch.AppNotFound"));
             }
 
             var workingDir = Path.GetDirectoryName(expandedPath) ?? string.Empty;

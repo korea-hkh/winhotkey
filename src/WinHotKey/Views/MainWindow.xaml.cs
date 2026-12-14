@@ -7,6 +7,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 using WinHotKey.Services;
 using WinHotKey.ViewModels;
@@ -96,7 +97,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "단축키로 등록할 폴더 선택",
+            Title = Strings.Get("Dialog.AddFolder.Title"),
             Multiselect = false,
         };
         return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
@@ -106,8 +107,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "단축키로 등록할 프로그램(.exe / .lnk) 선택",
-            Filter = "응용프로그램 (*.exe;*.lnk)|*.exe;*.lnk|모든 파일 (*.*)|*.*",
+            Title = Strings.Get("Dialog.AddApp.Title"),
+            Filter = Strings.Get("Dialog.AddApp.Filter"),
             Multiselect = false,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
@@ -166,8 +167,8 @@ public partial class MainWindow : Window
     {
         var dialog = new SaveFileDialog
         {
-            Title = "WinHotKey 설정 내보내기 (JSON 백업)",
-            Filter = "WinHotKey 설정 파일 (*.json)|*.json|모든 파일 (*.*)|*.*",
+            Title = Strings.Get("Dialog.Export.Title"),
+            Filter = Strings.Get("Dialog.JsonFilter"),
             DefaultExt = ".json",
             FileName = $"winhotkey-backup-{DateTime.Now:yyyyMMdd}.json",
         };
@@ -178,8 +179,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "WinHotKey 설정 가져오기 (JSON 복원)",
-            Filter = "WinHotKey 설정 파일 (*.json)|*.json|모든 파일 (*.*)|*.*",
+            Title = Strings.Get("Dialog.Import.Title"),
+            Filter = Strings.Get("Dialog.JsonFilter"),
             Multiselect = false,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
@@ -189,11 +190,8 @@ public partial class MainWindow : Window
     {
         var result = MessageBox.Show(
             this,
-            "이미 등록된 항목이 있습니다. 어떻게 가져올까요?\n\n" +
-            "• 예(Y): 기존 목록을 유지하고 새 항목만 추가 (병합)\n" +
-            "• 아니오(N): 기존 목록을 지우고 백업 내용으로 덮어쓰기\n" +
-            "• 취소: 가져오기 취소",
-            "설정 가져오기 방식 선택",
+            Strings.Get("Dialog.ImportMode.Message"),
+            Strings.Get("Dialog.ImportMode.Title"),
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Question,
             MessageBoxResult.Yes);
@@ -221,6 +219,18 @@ public partial class MainWindow : Window
     private void OnSettingsMenuPopupClosed(object? sender, EventArgs e)
     {
         _lastSettingsPopupClosedTicks = Environment.TickCount64;
+    }
+
+    private void OnSelectKoreanFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SetLanguageCommand.CanExecute(Strings.CodeKorean))
+            _viewModel.SetLanguageCommand.Execute(Strings.CodeKorean);
+    }
+
+    private void OnSelectEnglishFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SetLanguageCommand.CanExecute(Strings.CodeEnglish))
+            _viewModel.SetLanguageCommand.Execute(Strings.CodeEnglish);
     }
 
     private void OnExportConfigFromPopupClick(object sender, RoutedEventArgs e)
@@ -347,7 +357,7 @@ public partial class MainWindow : Window
         var result = MessageBox.Show(
             this,
             warningMessage,
-            "단축키 충돌 경고",
+            Strings.Get("Dialog.Warning.Title"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);

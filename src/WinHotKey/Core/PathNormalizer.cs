@@ -1,3 +1,5 @@
+using WinHotKey.Core.Localization;
+
 namespace WinHotKey.Core;
 
 public static class PathNormalizer
@@ -54,7 +56,7 @@ public static class PathNormalizer
     {
         var normalized = Normalize(rawPath);
         if (string.IsNullOrEmpty(normalized))
-            return "새 폴더";
+            return Strings.Get("Folder.DefaultName");
 
         var root = Path.GetPathRoot(normalized);
         if (!string.IsNullOrEmpty(root) && string.Equals(normalized, root, StringComparison.OrdinalIgnoreCase))

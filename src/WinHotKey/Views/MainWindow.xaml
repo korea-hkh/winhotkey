@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:WinHotKey.Views.Controls"
+        xmlns:loc="clr-namespace:WinHotKey.Core.Localization"
         Title="WinHotKey"
         Width="740"
         Height="490"
@@ -78,30 +79,30 @@
 
             <!-- 하단 전역 옵션 -->
             <StackPanel Grid.Row="2" VerticalAlignment="Bottom">
-                <CheckBox Content="새 창 중복 허용"
+                <CheckBox Content="{Binding [Option.AllowDuplicate], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                           IsChecked="{Binding AllowDuplicateWindows, Mode=TwoWay}"
                           IsEnabled="{Binding CanEdit}"
                           FontSize="12.5"
                           Margin="0,0,0,7"
-                          ToolTip="체크하면 이미 열려 있어도 새 창으로 추가 실행하고, 체크 해제하면 이미 열린 창을 앞으로 가져옵니다(실행 중인 .exe 앱은 최소화 토글)."
-                          AutomationProperties.Name="새 창 중복 허용" />
+                          ToolTip="{Binding [Option.AllowDuplicate.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                          AutomationProperties.Name="{Binding [Option.AllowDuplicate], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
-                <CheckBox Content="상단 배너 활성화"
+                <CheckBox Content="{Binding [Option.ShowBanner], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                           IsChecked="{Binding ShowVisualFeedback, Mode=TwoWay}"
                           IsEnabled="{Binding CanEdit}"
                           FontSize="12.5"
                           Margin="0,0,0,7"
-                          ToolTip="단축키 실행 시 화면 상단 중앙에 대상 이름과 동작 배너를 짧게 표시합니다."
-                          AutomationProperties.Name="상단 배너 활성화" />
+                          ToolTip="{Binding [Option.ShowBanner.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                          AutomationProperties.Name="{Binding [Option.ShowBanner], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
-                <CheckBox Content="로그인 시 자동 실행"
+                <CheckBox Content="{Binding [Option.StartAtLogin], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                           IsChecked="{Binding StartAtLogin, Mode=TwoWay}"
                           IsEnabled="{Binding CanEdit}"
                           FontSize="12.5"
                           Margin="0,0,0,6"
-                          AutomationProperties.Name="Windows 로그인 시 자동 실행" />
+                          AutomationProperties.Name="{Binding [Option.StartAtLogin.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
-                <TextBlock Text="작업 관리자 &gt; 시작 앱에서 꺼져 있습니다."
+                <TextBlock Text="{Binding [Startup.DisabledByTaskManager], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                            Foreground="#C42B1C"
                            FontSize="11"
                            TextWrapping="Wrap"
@@ -116,15 +117,15 @@
                         Margin="0,4,0,0"
                         Visibility="{Binding ShowCloudSyncNotice, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
-                        <TextBlock Text="동기화 폴더 실행 안내"
+                        <TextBlock Text="{Binding [CloudSync.Title], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                    FontWeight="SemiBold"
                                    FontSize="11"
                                    Margin="0,0,0,2" />
-                        <TextBlock Text="로컬 폴더(예: C:\Tools\WinHotKey)에 두면 자동 실행과 저장이 더 안정적입니다."
+                        <TextBlock Text="{Binding [CloudSync.Body], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                    FontSize="10.5"
                                    Opacity="0.85"
                                    TextWrapping="Wrap" />
-                        <Button Content="닫기"
+                        <Button Content="{Binding [Common.Close], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                 HorizontalAlignment="Right"
                                 FontSize="10.5"
                                 Padding="6,2"
@@ -159,11 +160,11 @@
                         Visibility="{Binding IsUserPaused, Converter={StaticResource BoolToVis}}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right"
-                                Content="재개"
+                                Content="{Binding [Banner.Resume], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                 Padding="10,3"
                                 FontSize="12"
                                 Command="{Binding ResumeFromBannerCommand}" />
-                        <TextBlock Text="단축키가 일시 중지되었습니다."
+                        <TextBlock Text="{Binding [Banner.Paused], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                    VerticalAlignment="Center"
                                    FontWeight="SemiBold"
                                    FontSize="12" />
@@ -178,7 +179,7 @@
                         Padding="10,7"
                         Margin="0,0,0,6"
                         Visibility="{Binding IsRecordingBannerVisible, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="단축키 입력 중 — 다른 전역 단축키는 잠시 꺼져 있습니다 (Esc로 취소, Backspace로 해제)"
+                    <TextBlock Text="{Binding [Banner.Recording], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                FontSize="12"
                                FontWeight="SemiBold" />
                 </Border>
@@ -192,7 +193,7 @@
                         Margin="0,0,0,6"
                         Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
                     <TextBlock FontSize="12" TextWrapping="Wrap">
-                        <Run Text="설정을 저장할 수 없습니다: " FontWeight="SemiBold" />
+                        <Run Text="{Binding [Banner.ReadOnlyPrefix], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" FontWeight="SemiBold" />
                         <Run Text="{Binding ReadOnlyReason, Mode=OneWay}" />
                     </TextBlock>
                 </Border>
@@ -220,13 +221,13 @@
                         Visibility="{Binding HasStartupPathMismatch, Converter={StaticResource BoolToVis}}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right"
-                                Content="현재 위치로 변경"
+                                Content="{Binding [Banner.StartupMismatchButton], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                 Padding="10,3"
                                 FontSize="11.5"
                                 Margin="8,0,0,0"
                                 Command="{Binding FixStartupMismatchCommand}" />
                         <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11.5">
-                            <Run Text="자동 실행이 다른 위치에 등록되어 있습니다: " FontWeight="SemiBold" />
+                            <Run Text="{Binding [Banner.StartupMismatchPrefix], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" FontWeight="SemiBold" />
                             <Run Text="{Binding StartupMismatchPath, Mode=OneWay}" />
                         </TextBlock>
                     </DockPanel>
@@ -248,7 +249,7 @@
                              HorizontalContentAlignment="Stretch"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              AlternationCount="2"
-                             AutomationProperties.Name="등록된 폴더 단축키 목록">
+                             AutomationProperties.Name="{Binding [List.AutomationName], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -280,7 +281,7 @@
                                               IsEnabled="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType=Window}}"
                                               VerticalAlignment="Center"
                                               Margin="0,0,10,0"
-                                              AutomationProperties.Name="항목 활성화" />
+                                              AutomationProperties.Name="{Binding [Item.Enable.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
                                     <!-- 2. 폴더 또는 실제 앱 아이콘 -->
                                     <Grid Grid.Column="1"
@@ -362,7 +363,7 @@
 
                                     <!-- 4. 편집... 버튼 -->
                                     <Button Grid.Column="3"
-                                            Content="편집..."
+                                            Content="{Binding [Common.Edit], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                             Padding="10,4"
                                             FontSize="12"
                                             Margin="0,0,6,0"
@@ -370,11 +371,11 @@
                                             IsEnabled="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType=Window}}"
                                             Command="{Binding DataContext.EditItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}"
-                                            AutomationProperties.Name="항목 편집" />
+                                            AutomationProperties.Name="{Binding [Item.Edit.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
                                     <!-- 5. 충돌 시 재시도 버튼 -->
                                     <Button Grid.Column="4"
-                                            Content="재시도"
+                                            Content="{Binding [Common.Retry], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                             Padding="8,4"
                                             FontSize="11.5"
                                             Margin="0,0,6,0"
@@ -382,7 +383,7 @@
                                             Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
                                             Command="{Binding DataContext.RetryConflictCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}"
-                                            AutomationProperties.Name="단축키 등록 재시도" />
+                                            AutomationProperties.Name="{Binding [Item.Retry.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
                                     <!-- 6. 단축키 레코더 Pill -->
                                     <controls:HotkeyRecorderBox Grid.Column="5"
@@ -413,7 +414,7 @@
                                    Opacity="0.35"
                                    HorizontalAlignment="Center"
                                    Margin="0,0,0,8" />
-                        <TextBlock Text="폴더·프로그램(.exe)·웹사이트 주소를 끌어다 놓거나 '+' 버튼으로 추가하세요"
+                        <TextBlock Text="{Binding [List.EmptyHint], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                    FontSize="13"
                                    Opacity="0.6"
                                    HorizontalAlignment="Center" />
@@ -423,7 +424,7 @@
 
             <!-- 안내 문구 및 인라인 피드백 -->
             <StackPanel Grid.Row="2" Margin="2,8,2,8">
-                <TextBlock Text="권장: Ctrl+Alt+문자/숫자 · 폴더·실행 파일(.exe)·웹사이트 주소를 끌어다 놓거나 '+'로 추가하세요."
+                <TextBlock Text="{Binding [Footer.RecommendedHint], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                            FontSize="11.5"
                            Opacity="0.72" />
                 <TextBlock Text="{Binding InlineFeedback}"
@@ -461,19 +462,19 @@
                             FontWeight="SemiBold"
                             Padding="0"
                             Margin="0,0,4,0"
-                            ToolTip="폴더 또는 설치된 응용프로그램 추가"
+                            ToolTip="{Binding [Footer.Add.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                             IsEnabled="{Binding CanEdit}"
                             Click="OnAddButtonClick"
-                            AutomationProperties.Name="폴더 또는 응용프로그램 추가" />
+                            AutomationProperties.Name="{Binding [Footer.Add.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
                     <Button Content="−"
                             Width="34"
                             Height="30"
                             FontSize="16"
                             FontWeight="SemiBold"
                             Padding="0"
-                            ToolTip="선택 항목 삭제"
+                            ToolTip="{Binding [Footer.Remove.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                             Command="{Binding RemoveSelectedCommand}"
-                            AutomationProperties.Name="선택 항목 삭제" />
+                            AutomationProperties.Name="{Binding [Footer.Remove.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
                     <!-- '+' 클릭 시 열리는 폴더 선택 + 설치된 응용프로그램 5개 스크롤 드롭다운 팝업 -->
                     <Popup x:Name="AddMenuPopup"
@@ -506,7 +507,7 @@
                                                 HorizontalContentAlignment="Left"
                                                 Padding="9,7"
                                                 Click="OnBrowseFolderFromPopupClick"
-                                                AutomationProperties.Name="폴더 찾아보기">
+                                                AutomationProperties.Name="{Binding [AddPopup.BrowseFolder.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE8B7;"
                                                            FontFamily="Segoe MDL2 Assets"
@@ -514,7 +515,7 @@
                                                            Foreground="#E8A838"
                                                            VerticalAlignment="Center"
                                                            Margin="0,0,6,0" />
-                                                <TextBlock Text="폴더 찾아보기..."
+                                                <TextBlock Text="{Binding [AddPopup.BrowseFolder], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                            FontSize="12"
                                                            FontWeight="SemiBold"
                                                            VerticalAlignment="Center" />
@@ -523,9 +524,9 @@
                                         <Button Grid.Column="2"
                                                 HorizontalContentAlignment="Left"
                                                 Padding="9,7"
-                                                ToolTip="목록에 없는 포터블 프로그램(.exe/.lnk) 직접 선택"
+                                                ToolTip="{Binding [AddPopup.BrowseApp.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                 Click="OnBrowseAppFileFromPopupClick"
-                                                AutomationProperties.Name="프로그램 파일 직접 찾아보기">
+                                                AutomationProperties.Name="{Binding [AddPopup.BrowseApp.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE74C;"
                                                            FontFamily="Segoe MDL2 Assets"
@@ -533,7 +534,7 @@
                                                            Foreground="#0078D4"
                                                            VerticalAlignment="Center"
                                                            Margin="0,0,6,0" />
-                                                <TextBlock Text="프로그램(.exe)..."
+                                                <TextBlock Text="{Binding [AddPopup.BrowseApp], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                            FontSize="12"
                                                            FontWeight="SemiBold"
                                                            VerticalAlignment="Center" />
@@ -542,9 +543,9 @@
                                     </Grid>
                                     <Button HorizontalContentAlignment="Left"
                                             Padding="9,7"
-                                            ToolTip="웹사이트(http/https URL) 바로가기 추가"
+                                            ToolTip="{Binding [AddPopup.AddUrl.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                             Click="OnAddUrlFromPopupClick"
-                                            AutomationProperties.Name="웹사이트 URL 추가">
+                                            AutomationProperties.Name="{Binding [AddPopup.AddUrl.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="&#xE774;"
                                                        FontFamily="Segoe MDL2 Assets"
@@ -552,7 +553,7 @@
                                                        Foreground="#10893E"
                                                        VerticalAlignment="Center"
                                                        Margin="0,0,6,0" />
-                                            <TextBlock Text="웹사이트 (URL) 추가..."
+                                            <TextBlock Text="{Binding [AddPopup.AddUrl], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center" />
@@ -569,11 +570,11 @@
                                             FontFamily="Segoe MDL2 Assets"
                                             FontSize="12"
                                             Padding="6,3"
-                                            ToolTip="설치된 앱 목록 새로고침"
+                                            ToolTip="{Binding [AddPopup.Refresh.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                             Command="{Binding RefreshInstalledAppsCommand}"
-                                            AutomationProperties.Name="설치된 앱 목록 새로고침" />
+                                            AutomationProperties.Name="{Binding [AddPopup.Refresh.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="설치된 응용프로그램"
+                                        <TextBlock Text="{Binding [AddPopup.InstalledApps], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                    FontSize="12"
                                                    FontWeight="SemiBold"
                                                    VerticalAlignment="Center" />
@@ -592,7 +593,7 @@
                                              Padding="26,5,8,5"
                                              FontSize="12.5"
                                              PreviewKeyDown="OnAppSearchPreviewKeyDown"
-                                             AutomationProperties.Name="설치된 응용프로그램 검색" />
+                                             AutomationProperties.Name="{Binding [AddPopup.Search.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
                                     <TextBlock Text="&#xE721;"
                                                FontFamily="Segoe MDL2 Assets"
                                                FontSize="12"
@@ -601,7 +602,7 @@
                                                HorizontalAlignment="Left"
                                                Margin="9,0,0,0"
                                                IsHitTestVisible="False" />
-                                    <TextBlock Text="앱 이름 또는 초성 검색 (예: 계산기, ㄱㅅㄱ)"
+                                    <TextBlock Text="{Binding [AddPopup.SearchPlaceholder], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                FontSize="12"
                                                Opacity="0.48"
                                                VerticalAlignment="Center"
@@ -636,7 +637,7 @@
                                                  ScrollViewer.VerticalScrollBarVisibility="Visible"
                                                  ScrollViewer.CanContentScroll="True"
                                                  PreviewKeyDown="OnInstalledAppsListKeyDown"
-                                                 AutomationProperties.Name="설치된 응용프로그램 목록">
+                                                 AutomationProperties.Name="{Binding [AddPopup.List.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                             <ListBox.ItemContainerStyle>
                                                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                                     <Setter Property="Height" Value="36" />
@@ -671,7 +672,7 @@
                                             </ListBox.ItemTemplate>
                                         </ListBox>
 
-                                        <TextBlock Text="설치된 앱을 불러오는 중..."
+                                        <TextBlock Text="{Binding [AddPopup.Loading], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                    FontSize="12"
                                                    Opacity="0.65"
                                                    HorizontalAlignment="Center"
@@ -679,7 +680,7 @@
                                                    IsHitTestVisible="False"
                                                    Visibility="{Binding IsLoadingInstalledApps, Converter={StaticResource BoolToVis}}" />
 
-                                        <TextBlock Text="검색 결과가 없습니다."
+                                        <TextBlock Text="{Binding [AddPopup.NoResults], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                    FontSize="12"
                                                    Opacity="0.6"
                                                    HorizontalAlignment="Center"
@@ -721,9 +722,9 @@
                             Width="32"
                             Height="30"
                             Padding="0"
-                            ToolTip="설정 (내보내기 / 가져오기)"
+                            ToolTip="{Binding [Footer.Settings.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                             Click="OnSettingsButtonClick"
-                            AutomationProperties.Name="설정 메뉴">
+                            AutomationProperties.Name="{Binding [Footer.Settings.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                         <TextBlock Text="&#xE713;"
                                    FontFamily="Segoe MDL2 Assets"
                                    FontSize="14"
@@ -731,7 +732,7 @@
                                    HorizontalAlignment="Center" />
                     </Button>
 
-                    <!-- 우측 하단 '⚙' 버튼 바로 위에 정렬되는 설정 내보내기 / 가져오기 팝업 -->
+                    <!-- 우측 하단 '⚙' 버튼 바로 위에 정렬되는 설정 (언어 / 내보내기 / 가져오기) 팝업 -->
                     <Popup x:Name="SettingsMenuPopup"
                            PlacementTarget="{Binding ElementName=SettingsButton}"
                            Placement="Custom"
@@ -739,27 +740,121 @@
                            AllowsTransparency="True"
                            Closed="OnSettingsMenuPopupClosed">
                         <Border x:Name="SettingsMenuPopupBorder"
-                                Width="212"
+                                Width="240"
                                 CornerRadius="8"
                                 BorderThickness="1"
                                 BorderBrush="#55808080"
-                                Padding="8">
+                                Padding="10">
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.26" />
                             </Border.Effect>
                             <StackPanel>
-                                <TextBlock Text="설정 관리"
+                                <TextBlock Text="{Binding [SettingsPopup.Title], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Margin="2,0,2,8" />
+
+                                <!-- 언어 선택 영역 -->
+                                <StackPanel Orientation="Horizontal" Margin="2,0,2,5">
+                                    <TextBlock Text="&#xE774;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="12"
+                                               Opacity="0.72"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding [SettingsPopup.LanguageLabel], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               Opacity="0.78"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Padding="8,6"
+                                            IsEnabled="{Binding CanEdit}"
+                                            Click="OnSelectKoreanFromPopupClick"
+                                            AutomationProperties.Name="한국어">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsKorean}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#0078D4" />
+                                                        <Setter Property="BorderThickness" Value="1.5" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="&#xE73E;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="11"
+                                                       Foreground="#0078D4"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,5,0"
+                                                       Visibility="{Binding IsKorean, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="{Binding [SettingsPopup.Language.Ko], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="2"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Padding="8,6"
+                                            IsEnabled="{Binding CanEdit}"
+                                            Click="OnSelectEnglishFromPopupClick"
+                                            AutomationProperties.Name="English">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEnglish}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#0078D4" />
+                                                        <Setter Property="BorderThickness" Value="1.5" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="&#xE73E;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="11"
+                                                       Foreground="#0078D4"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,5,0"
+                                                       Visibility="{Binding IsEnglish, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="{Binding [SettingsPopup.Language.En], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+
+                                <Border Height="1" Background="#28808080" Margin="0,0,0,8" />
+
+                                <TextBlock Text="{Binding [SettingsPopup.BackupLabel], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                            FontSize="11.5"
                                            FontWeight="SemiBold"
-                                           Opacity="0.7"
-                                           Margin="4,1,4,6" />
+                                           Opacity="0.72"
+                                           Margin="2,0,2,6" />
 
                                 <Button HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Left"
                                         Padding="10,7"
                                         Margin="0,0,0,5"
                                         Click="OnExportConfigFromPopupClick"
-                                        AutomationProperties.Name="설정 내보내기">
+                                        AutomationProperties.Name="{Binding [SettingsPopup.Export.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xEDE1;"
                                                    FontFamily="Segoe MDL2 Assets"
@@ -767,7 +862,7 @@
                                                    Foreground="#0078D4"
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,8,0" />
-                                        <TextBlock Text="설정 내보내기 (JSON)..."
+                                        <TextBlock Text="{Binding [SettingsPopup.Export], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                    FontSize="12.5"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
@@ -778,7 +873,7 @@
                                         Padding="10,7"
                                         IsEnabled="{Binding CanEdit}"
                                         Click="OnImportConfigFromPopupClick"
-                                        AutomationProperties.Name="설정 가져오기">
+                                        AutomationProperties.Name="{Binding [SettingsPopup.Import.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE896;"
                                                    FontFamily="Segoe MDL2 Assets"
@@ -786,7 +881,7 @@
                                                    Foreground="#10893E"
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,8,0" />
-                                        <TextBlock Text="설정 가져오기 (JSON)..."
+                                        <TextBlock Text="{Binding [SettingsPopup.Import], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                                                    FontSize="12.5"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>

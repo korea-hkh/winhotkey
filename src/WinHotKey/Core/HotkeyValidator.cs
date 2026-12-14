@@ -1,4 +1,5 @@
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Core;
 
@@ -75,7 +76,7 @@ public static class HotkeyValidator
         {
             return new ValidationResult(
                 ValidationOutcome.Blocked,
-                "수식 키(Ctrl, Alt, Shift) 없이 일반 키 단독으로는 등록할 수 없습니다.");
+                Strings.Get("Validation.NeedModifier"));
         }
 
         // 3. Shift 단독 + 문자·숫자·기호·Space·Enter -> 차단
@@ -83,7 +84,7 @@ public static class HotkeyValidator
         {
             return new ValidationResult(
                 ValidationOutcome.Blocked,
-                "Shift 단독 조합은 대문자 및 기호 입력을 막으므로 등록할 수 없습니다.");
+                Strings.Get("Validation.ShiftOnlyBlocked"));
         }
 
         // 4. 핵심 편집·시스템 차단 목록 일치 -> 차단
@@ -91,14 +92,14 @@ public static class HotkeyValidator
         {
             return new ValidationResult(
                 ValidationOutcome.Blocked,
-                "복사·붙여넣기·저장 등 핵심 편집/시스템 단축키는 등록할 수 없습니다.");
+                Strings.Get("Validation.CoreEditBlocked"));
         }
 
         if (mods == HotkeyModifier.Alt && BlockedAltKeys.Contains(vk))
         {
             return new ValidationResult(
                 ValidationOutcome.Blocked,
-                "창 전환·닫기 등 Windows 핵심 시스템 단축키는 등록할 수 없습니다.");
+                Strings.Get("Validation.CoreSystemBlocked"));
         }
 
         // 5. 다른 항목(활성·비활성 무관)과 중복 -> Duplicate
@@ -110,7 +111,7 @@ public static class HotkeyValidator
             {
                 return new ValidationResult(
                     ValidationOutcome.Duplicate,
-                    $"이미 '{item.Name}' 항목에서 사용 중인 단축키입니다.",
+                    Strings.Format("Validation.Duplicate", item.Name),
                     item.Id,
                     item.Name);
             }
@@ -121,14 +122,14 @@ public static class HotkeyValidator
         {
             return new ValidationResult(
                 ValidationOutcome.Warning,
-                "이름 바꾸기(F2)·새로고침(F5) 등 다른 앱의 기능 키와 겹칠 수 있습니다. 계속 등록할까요?");
+                Strings.Get("Validation.WarnFunctionKey"));
         }
 
         if (mods == HotkeyModifier.Shift && isFunctionKey)
         {
             return new ValidationResult(
                 ValidationOutcome.Warning,
-                "다른 앱의 기능 키 조합과 겹칠 수 있습니다. 계속 등록할까요?");
+                Strings.Get("Validation.WarnShiftFunctionKey"));
         }
 
         if (mods == (HotkeyModifier.Control | HotkeyModifier.Shift) &&
@@ -136,14 +137,14 @@ public static class HotkeyValidator
         {
             return new ValidationResult(
                 ValidationOutcome.Warning,
-                "브라우저·Office·터미널 단축키와 겹칠 수 있습니다. 계속 등록할까요?");
+                Strings.Get("Validation.WarnCommonApp"));
         }
 
         if (mods == HotkeyModifier.Alt && vk is >= '0' and <= '9')
         {
             return new ValidationResult(
                 ValidationOutcome.Warning,
-                "브라우저·Office·터미널 단축키와 겹칠 수 있습니다. 계속 등록할까요?");
+                Strings.Get("Validation.WarnCommonApp"));
         }
 
         // 7. 통과

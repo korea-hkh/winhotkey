@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using WinHotKey.Core;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Services;
 
@@ -9,7 +10,7 @@ public sealed class ShellExecuteLaunchStrategy : IFolderLaunchStrategy
     public LaunchResult Launch(string expandedPath)
     {
         if (string.IsNullOrWhiteSpace(expandedPath))
-            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: "경로가 비어 있습니다.");
+            return new LaunchResult(false, PathStatus.Missing, ErrorMessage: Strings.Get("Launch.EmptyPath"));
 
         try
         {
@@ -22,7 +23,7 @@ public sealed class ShellExecuteLaunchStrategy : IFolderLaunchStrategy
                     false,
                     PathStatus.Missing,
                     Win32ErrorCode: 2,
-                    ErrorMessage: "폴더를 찾을 수 없습니다.");
+                    ErrorMessage: Strings.Get("Launch.FolderNotFound"));
             }
 
             var attrs = File.GetAttributes(expandedPath);
@@ -31,7 +32,7 @@ public sealed class ShellExecuteLaunchStrategy : IFolderLaunchStrategy
                 return new LaunchResult(
                     false,
                     PathStatus.Missing,
-                    ErrorMessage: "대상이 폴더가 아닙니다.");
+                    ErrorMessage: Strings.Get("Launch.NotAFolder"));
             }
 
             var folderWithSlash = PathNormalizer.EnsureTrailingSeparator(expandedPath);

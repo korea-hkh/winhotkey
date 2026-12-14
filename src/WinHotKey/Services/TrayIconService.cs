@@ -1,6 +1,7 @@
 using System.Reflection;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 using DrawingIcon = System.Drawing.Icon;
 using WinForms = System.Windows.Forms;
 
@@ -59,7 +60,14 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _notifyIcon.Icon = isPaused ? _pausedIcon : _normalIcon;
-        _notifyIcon.Text = isPaused ? "WinHotKey (일시 중지됨)" : "WinHotKey";
+        _notifyIcon.Text = isPaused ? Strings.Get("Tray.Tooltip.Paused") : Strings.Get("Tray.Tooltip.Normal");
+    }
+
+    public void RefreshLocalization()
+    {
+        if (_disposed) return;
+        var isPaused = _isPausedProvider();
+        _notifyIcon.Text = isPaused ? Strings.Get("Tray.Tooltip.Paused") : Strings.Get("Tray.Tooltip.Normal");
     }
 
     public void ShowBalloon(string title, string message, bool isWarning = false)
@@ -84,7 +92,7 @@ public sealed class TrayIconService : IDisposable
     {
         DisposeMenuItems();
 
-        var openSettings = new WinForms.ToolStripMenuItem("설정 열기")
+        var openSettings = new WinForms.ToolStripMenuItem(Strings.Get("Tray.Menu.OpenSettings"))
         {
             Font = _boldMenuFont,
         };
@@ -114,7 +122,7 @@ public sealed class TrayIconService : IDisposable
 
             if (entries.Count > MaxQuickOpenItems)
             {
-                var moreItem = new WinForms.ToolStripMenuItem($"더 보기... (+{entries.Count - MaxQuickOpenItems})");
+                var moreItem = new WinForms.ToolStripMenuItem(Strings.Format("Tray.Menu.More", entries.Count - MaxQuickOpenItems));
                 moreItem.Click += (_, _) => OpenSettingsRequested?.Invoke();
                 _menu.Items.Add(moreItem);
             }
@@ -123,13 +131,13 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.Add(new WinForms.ToolStripSeparator());
 
         var isPaused = _isPausedProvider();
-        var pauseItem = new WinForms.ToolStripMenuItem(isPaused ? "단축키 재개" : "단축키 일시 중지");
+        var pauseItem = new WinForms.ToolStripMenuItem(isPaused ? Strings.Get("Tray.Menu.Resume") : Strings.Get("Tray.Menu.Pause"));
         pauseItem.Click += (_, _) => TogglePauseRequested?.Invoke();
         _menu.Items.Add(pauseItem);
 
         _menu.Items.Add(new WinForms.ToolStripSeparator());
 
-        var exitItem = new WinForms.ToolStripMenuItem("종료");
+        var exitItem = new WinForms.ToolStripMenuItem(Strings.Get("Tray.Menu.Exit"));
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
         _menu.Items.Add(exitItem);
     }

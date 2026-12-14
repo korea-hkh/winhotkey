@@ -1,5 +1,6 @@
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Services;
 
@@ -74,21 +75,26 @@ public sealed class ConfigService : IDisposable
         IsInCloudSyncFolder = PathNormalizer.IsLikelyCloudSyncPath(configDir);
 
         // 2. 쓰기 가능 여부 확인
-        if (!TestDirectoryWritable(configDir, out var writeError))
-        {
+        var writable = TestDirectoryWritable(configDir, out var writeError);
+        if (!writable)
             IsReadOnly = true;
-            ReadOnlyReason = Mode == StorageMode.Portable
-                ? $"포터블 폴더에 쓰기 권한이 없습니다 ({writeError})."
-                : $"설정 폴더에 쓰기 권한이 없습니다 ({writeError}).";
-        }
 
         // 3. 로드 및 손상 복구
         var (config, newerSchema, recoveryNotice) = LoadOrRecover(ConfigPath);
+        var lang = Strings.ParseLanguageCode(config.Settings.Language);
+        config.Settings.Language = Strings.ToCode(lang);
+
+        if (!writable)
+        {
+            ReadOnlyReason = Mode == StorageMode.Portable
+                ? Strings.FormatFor(lang, "Config.ReadOnlyPortable", writeError ?? string.Empty)
+                : Strings.FormatFor(lang, "Config.ReadOnlyStandard", writeError ?? string.Empty);
+        }
 
         if (newerSchema)
         {
             IsReadOnly = true;
-            ReadOnlyReason = $"이 설정 파일(버전 {config.SchemaVersion})은 현재 앱보다 최신 버전에서 생성되어 읽기 전용으로 열렸습니다.";
+            ReadOnlyReason = Strings.FormatFor(lang, "Config.ReadOnlyNewerSchema", config.SchemaVersion);
         }
 
         _logger?.Info("config.loaded", $"mode={Mode} path=\"{ConfigPath}\" readonly={IsReadOnly} items={config.Items.Count}");
@@ -167,7 +173,7 @@ public sealed class ConfigService : IDisposable
                 catch (Exception ex)
                 {
                     _logger?.Warn("config.save_failed", $"path=\"{ConfigPath}\" ex=\"{ex.Message}\"");
-                    SaveStateChanged?.Invoke(false, "설정 저장 실패 — 다시 시도 중");
+                    SaveStateChanged?.Invoke(false, Strings.Get("Config.SaveRetrying"));
                     ScheduleRetry();
                     return;
                 }
@@ -218,10 +224,11 @@ public sealed class ConfigService : IDisposable
                     try { File.Copy(bakPath, configPath, overwrite: true); } catch { }
                 }
                 _logger?.Warn("config.recovered", $"from=\"{bakPath}\"");
+                var bakLang = Strings.ParseLanguageCode(parsed.Config.Settings.Language);
                 return (
                     parsed.Config,
                     parsed.IsNewerUnsupportedSchema,
-                    "설정 파일이 손상되어 직전 백업(config.json.bak)에서 복구했습니다.");
+                    Strings.Get("Config.RecoveredBak", bakLang));
             }
             catch (Exception bakEx)
             {
@@ -245,7 +252,7 @@ public sealed class ConfigService : IDisposable
         return (
             new AppConfig(),
             false,
-            $"설정 파일과 백업이 모두 손상되어 원본을 '{Path.GetFileName(corruptPath)}'(으)로 보존하고 초기 설정으로 시작했습니다.");
+            Strings.Format("Config.CorruptReset", Path.GetFileName(corruptPath)));
     }
 
     private static bool TestDirectoryWritable(string dir, out string? error)

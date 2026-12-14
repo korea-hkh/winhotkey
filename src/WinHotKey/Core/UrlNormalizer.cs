@@ -1,3 +1,5 @@
+using WinHotKey.Core.Localization;
+
 namespace WinHotKey.Core;
 
 public static class UrlNormalizer
@@ -13,14 +15,14 @@ public static class UrlNormalizer
 
         if (string.IsNullOrWhiteSpace(rawInput))
         {
-            errorMessage = "웹사이트 주소를 입력해 주세요.";
+            errorMessage = Strings.Get("Url.Empty");
             return false;
         }
 
         var trimmed = rawInput.Trim();
         if (trimmed.Any(char.IsWhiteSpace))
         {
-            errorMessage = "웹사이트 주소에 공백을 포함할 수 없습니다.";
+            errorMessage = Strings.Get("Url.NoWhitespace");
             return false;
         }
 
@@ -31,13 +33,13 @@ public static class UrlNormalizer
             if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
                 !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                errorMessage = "보안상 http:// 또는 https:// 주소만 등록할 수 있습니다.";
+                errorMessage = Strings.Get("Url.HttpOnly");
                 return false;
             }
         }
         else if (HasNonHttpColonScheme(trimmed))
         {
-            errorMessage = "보안상 http:// 또는 https:// 주소만 등록할 수 있습니다.";
+            errorMessage = Strings.Get("Url.HttpOnly");
             return false;
         }
         else
@@ -52,20 +54,20 @@ public static class UrlNormalizer
 
         if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
         {
-            errorMessage = "올바른 웹사이트 주소 형식이 아닙니다.";
+            errorMessage = Strings.Get("Url.InvalidFormat");
             return false;
         }
 
         if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
         {
-            errorMessage = "보안상 http:// 또는 https:// 주소만 등록할 수 있습니다.";
+            errorMessage = Strings.Get("Url.HttpOnly");
             return false;
         }
 
         if (string.IsNullOrWhiteSpace(uri.Host) || !IsValidHost(uri))
         {
-            errorMessage = "올바른 도메인 또는 호스트 주소가 아닙니다. (예: https://naver.com)";
+            errorMessage = Strings.Get("Url.InvalidHost");
             return false;
         }
 
@@ -107,7 +109,7 @@ public static class UrlNormalizer
     public static string GetDefaultDisplayName(string url)
     {
         if (!TryNormalize(url, out var normalized, out _))
-            return "웹사이트";
+            return Strings.Get("Url.DefaultName");
 
         var uri = new Uri(normalized);
         var host = uri.Host;

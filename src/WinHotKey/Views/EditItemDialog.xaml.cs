@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
+using WinHotKey.Core.Localization;
 
 namespace WinHotKey.Views;
 
@@ -40,16 +41,16 @@ public partial class EditItemDialog : Window
 
         if (IsUrl)
         {
-            Title = _isAddUrlMode ? "웹사이트(URL) 추가" : "웹사이트(URL) 편집";
-            PathLabelTextBlock.Text = "웹사이트 주소 (예: https://naver.com 또는 github.com)";
+            Title = _isAddUrlMode ? Strings.Get("EditDialog.Title.AddUrl") : Strings.Get("EditDialog.Title.EditUrl");
+            PathLabelTextBlock.Text = Strings.Get("EditDialog.Label.UrlPath");
             BrowseButton.Visibility = Visibility.Collapsed;
             LaunchModeLabel.Visibility = Visibility.Collapsed;
             LaunchModeComboBox.Visibility = Visibility.Collapsed;
         }
         else if (IsApp)
         {
-            Title = "응용프로그램 편집";
-            PathLabelTextBlock.Text = "응용프로그램 경로 또는 앱 식별자 (shell:AppsFolder\\...)";
+            Title = Strings.Get("EditDialog.Title.App");
+            PathLabelTextBlock.Text = Strings.Get("EditDialog.Label.AppPath");
         }
 
         NameTextBox.Text = currentName;
@@ -71,8 +72,8 @@ public partial class EditItemDialog : Window
         {
             var fileDialog = new OpenFileDialog
             {
-                Title = "실행할 응용프로그램 선택",
-                Filter = "실행 파일 (*.exe;*.lnk)|*.exe;*.lnk|모든 파일 (*.*)|*.*",
+                Title = Strings.Get("EditDialog.BrowseApp.Title"),
+                Filter = Strings.Get("EditDialog.BrowseApp.Filter"),
                 Multiselect = false,
             };
 
@@ -88,7 +89,7 @@ public partial class EditItemDialog : Window
 
         var dialog = new OpenFolderDialog
         {
-            Title = "단축키로 열 폴더 선택",
+            Title = Strings.Get("EditDialog.BrowseFolder.Title"),
             Multiselect = false,
         };
 
@@ -114,7 +115,7 @@ public partial class EditItemDialog : Window
         {
             if (!UrlNormalizer.TryNormalize(path, out var safeUrl, out var urlError))
             {
-                ShowError(urlError ?? "올바른 웹사이트 주소를 입력해 주세요.");
+                ShowError(urlError ?? Strings.Get("EditDialog.Error.InvalidUrl"));
                 return;
             }
 
@@ -127,7 +128,7 @@ public partial class EditItemDialog : Window
                 if (other.Id == _editingId) continue;
                 if (other.IsUrlType && UrlNormalizer.AreEqual(other.TargetPath, safeUrl))
                 {
-                    ShowError($"이미 등록된 웹사이트입니다 ('{other.Name}').");
+                    ShowError(Strings.Format("EditDialog.Error.DuplicateUrl", other.Name));
                     return;
                 }
             }
@@ -141,7 +142,7 @@ public partial class EditItemDialog : Window
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            ShowError(IsApp ? "응용프로그램 경로를 입력해 주세요." : "폴더 경로를 입력해 주세요.");
+            ShowError(IsApp ? Strings.Get("EditDialog.Error.EmptyAppPath") : Strings.Get("EditDialog.Error.EmptyFolderPath"));
             return;
         }
 
@@ -159,7 +160,7 @@ public partial class EditItemDialog : Window
 
             if (isDup)
             {
-                ShowError($"이미 등록된 대상입니다 ('{other.Name}').");
+                ShowError(Strings.Format("EditDialog.Error.DuplicateTarget", other.Name));
                 return;
             }
         }
