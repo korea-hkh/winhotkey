@@ -706,12 +706,94 @@
                     </Popup>
                 </StackPanel>
 
-                <TextBlock DockPanel.Dock="Right"
-                           Text="{Binding ActiveCountSummary}"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Right"
-                           FontSize="12"
-                           Opacity="0.75" />
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding ActiveCountSummary}"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Opacity="0.75"
+                               Margin="0,0,10,0" />
+
+                    <Button x:Name="SettingsButton"
+                            Width="32"
+                            Height="30"
+                            Padding="0"
+                            ToolTip="설정 (내보내기 / 가져오기)"
+                            Click="OnSettingsButtonClick"
+                            AutomationProperties.Name="설정 메뉴">
+                        <TextBlock Text="&#xE713;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   FontSize="14"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center" />
+                    </Button>
+
+                    <!-- 우측 하단 '⚙' 버튼 바로 위에 정렬되는 설정 내보내기 / 가져오기 팝업 -->
+                    <Popup x:Name="SettingsMenuPopup"
+                           PlacementTarget="{Binding ElementName=SettingsButton}"
+                           Placement="Custom"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           Closed="OnSettingsMenuPopupClosed">
+                        <Border x:Name="SettingsMenuPopupBorder"
+                                Width="212"
+                                CornerRadius="8"
+                                BorderThickness="1"
+                                BorderBrush="#55808080"
+                                Padding="8">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.26" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="설정 관리"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Opacity="0.7"
+                                           Margin="4,1,4,6" />
+
+                                <Button HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="10,7"
+                                        Margin="0,0,0,5"
+                                        Click="OnExportConfigFromPopupClick"
+                                        AutomationProperties.Name="설정 내보내기">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xEDE1;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="14"
+                                                   Foreground="#0078D4"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="설정 내보내기 (JSON)..."
+                                                   FontSize="12.5"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="10,7"
+                                        IsEnabled="{Binding CanEdit}"
+                                        Click="OnImportConfigFromPopupClick"
+                                        AutomationProperties.Name="설정 가져오기">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE896;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="14"
+                                                   Foreground="#10893E"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="설정 가져오기 (JSON)..."
+                                                   FontSize="12.5"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </StackPanel>
             </DockPanel>
         </Grid>
     </Grid>

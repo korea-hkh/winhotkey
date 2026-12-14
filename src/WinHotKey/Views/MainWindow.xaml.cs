@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     private readonly Action _onHiddenToTrayFirstTime;
     private bool _allowClose;
     private long _lastAddPopupClosedTicks;
+    private long _lastSettingsPopupClosedTicks;
 
     public MainWindow(MainViewModel viewModel, Action onHiddenToTrayFirstTime)
     {
@@ -33,8 +35,19 @@ public partial class MainWindow : Window
         _viewModel.BrowseAppFileDialogHandler = ShowBrowseAppFileDialog;
         _viewModel.AddUrlDialogHandler = ShowAddUrlDialog;
         _viewModel.EditItemDialogHandler = ShowEditItemDialog;
+        _viewModel.ExportConfigDialogHandler = ShowExportConfigDialog;
+        _viewModel.ImportConfigDialogHandler = ShowImportConfigDialog;
+        _viewModel.ChooseImportModeHandler = ShowChooseImportModeDialog;
         _viewModel.ConfirmWarningDialogHandler = ShowConfirmWarningDialog;
         _viewModel.ScrollToItemHandler = item => ItemsListBox.ScrollIntoView(item);
+
+        // 톱니바퀴 버튼 오른쪽 끝에 맞춰 바로 위에 팝업 표시 (MenuDropAlignment 무관)
+        SettingsMenuPopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+        {
+            var x = targetSize.Width - popupSize.Width;
+            var y = -popupSize.Height - 6;
+            return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
+        };
 
         // 창이 열릴 때 설치된 앱 목록을 백그라운드로 미리 캐싱해 '+' 클릭 시 즉시 표시
         Loaded += (_, _) => _ = _viewModel.LoadInstalledAppsAsync();
@@ -147,6 +160,81 @@ public partial class MainWindow : Window
             _viewModel.HandleItemNameDoubleClick(item);
             e.Handled = true;
         }
+    }
+
+    private string? ShowExportConfigDialog()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "WinHotKey 설정 내보내기 (JSON 백업)",
+            Filter = "WinHotKey 설정 파일 (*.json)|*.json|모든 파일 (*.*)|*.*",
+            DefaultExt = ".json",
+            FileName = $"winhotkey-backup-{DateTime.Now:yyyyMMdd}.json",
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? ShowImportConfigDialog()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "WinHotKey 설정 가져오기 (JSON 복원)",
+            Filter = "WinHotKey 설정 파일 (*.json)|*.json|모든 파일 (*.*)|*.*",
+            Multiselect = false,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private ConfigImportMode? ShowChooseImportModeDialog()
+    {
+        var result = MessageBox.Show(
+            this,
+            "이미 등록된 항목이 있습니다. 어떻게 가져올까요?\n\n" +
+            "• 예(Y): 기존 목록을 유지하고 새 항목만 추가 (병합)\n" +
+            "• 아니오(N): 기존 목록을 지우고 백업 내용으로 덮어쓰기\n" +
+            "• 취소: 가져오기 취소",
+            "설정 가져오기 방식 선택",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question,
+            MessageBoxResult.Yes);
+
+        return result switch
+        {
+            MessageBoxResult.Yes => ConfigImportMode.Merge,
+            MessageBoxResult.No => ConfigImportMode.Replace,
+            _ => null,
+        };
+    }
+
+    private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (Environment.TickCount64 - _lastSettingsPopupClosedTicks < 180)
+            return;
+
+        _viewModel.CancelActiveRecordingIfAny();
+        var popupBg = TryFindResource("SolidBackgroundFillColorBaseBrush") as Brush
+            ?? (Background is SolidColorBrush sb && sb.Color.A > 0 ? Background : SystemColors.WindowBrush);
+        SettingsMenuPopupBorder.Background = popupBg;
+        SettingsMenuPopup.IsOpen = !SettingsMenuPopup.IsOpen;
+    }
+
+    private void OnSettingsMenuPopupClosed(object? sender, EventArgs e)
+    {
+        _lastSettingsPopupClosedTicks = Environment.TickCount64;
+    }
+
+    private void OnExportConfigFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        SettingsMenuPopup.IsOpen = false;
+        if (_viewModel.ExportConfigCommand.CanExecute(null))
+            _viewModel.ExportConfigCommand.Execute(null);
+    }
+
+    private void OnImportConfigFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        SettingsMenuPopup.IsOpen = false;
+        if (_viewModel.ImportConfigCommand.CanExecute(null))
+            _viewModel.ImportConfigCommand.Execute(null);
     }
 
     private void OnAddButtonClick(object sender, RoutedEventArgs e)

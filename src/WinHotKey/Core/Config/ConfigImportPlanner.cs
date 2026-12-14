@@ -1,0 +1,166 @@
+namespace WinHotKey.Core.Config;
+
+public enum ConfigImportMode
+{
+    Merge,
+    Replace,
+}
+
+public sealed record ConfigImportPlan(
+    bool Success,
+    string? ErrorMessage,
+    AppConfig? ResultingConfig,
+    int AddedCount = 0,
+    int SkippedDuplicateCount = 0,
+    int ClearedHotkeyCount = 0,
+    int RejectedUnsafeCount = 0);
+
+public static class ConfigImportPlanner
+{
+    public static ConfigImportPlan PlanImport(
+        AppConfig currentConfig,
+        string importedJson,
+        ConfigImportMode mode,
+        IEnumerable<IConfigMigration>? migrations = null)
+    {
+        ConfigDeserializeResult parsed;
+        try
+        {
+            parsed = ConfigSerializer.Deserialize(importedJson, migrations);
+        }
+        catch (Exception ex)
+        {
+            return new ConfigImportPlan(false, $"설정 파일 형식이 올바르지 않습니다: {ex.Message}", null);
+        }
+
+        if (parsed.IsNewerUnsupportedSchema)
+        {
+            return new ConfigImportPlan(
+                false,
+                $"현재 앱보다 최신 스키마 버전(v{parsed.Config.SchemaVersion})의 백업 파일은 가져올 수 없습니다.",
+                null);
+        }
+
+        var imported = parsed.Config;
+        var result = new AppConfig
+        {
+            SchemaVersion = AppConfig.CurrentSchemaVersion,
+            Settings = new AppSettings
+            {
+                // 자동 실행 레지스트리 상태·최초 힌트·현재 PC 창 위치는 현재 기기 상태 유지
+                StartAtLogin = currentConfig.Settings.StartAtLogin,
+                HasShownTrayHint = currentConfig.Settings.HasShownTrayHint,
+                WindowBounds = currentConfig.Settings.WindowBounds,
+                DefaultLaunchMode = mode == ConfigImportMode.Replace
+                    ? imported.Settings.DefaultLaunchMode
+                    : currentConfig.Settings.DefaultLaunchMode,
+                ShowVisualFeedback = mode == ConfigImportMode.Replace
+                    ? imported.Settings.ShowVisualFeedback
+                    : currentConfig.Settings.ShowVisualFeedback,
+            },
+            Items = [],
+        };
+
+        var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedHotkeys = new HashSet<KeyCombination>();
+
+        if (mode == ConfigImportMode.Merge)
+        {
+            foreach (var existing in currentConfig.Items)
+            {
+                result.Items.Add(existing);
+                var targetKey = GetCanonicalTargetKey(existing);
+                if (!string.IsNullOrEmpty(targetKey))
+                    seenTargets.Add(targetKey);
+                var existingCombo = existing.ToKeyCombination();
+                if (existingCombo is not null)
+                    usedHotkeys.Add(existingCombo);
+            }
+        }
+
+        var added = 0;
+        var skippedDup = 0;
+        var clearedHotkey = 0;
+        var rejectedUnsafe = 0;
+
+        foreach (var rawItem in imported.Items)
+        {
+            if (string.IsNullOrWhiteSpace(rawItem.TargetPath))
+            {
+                rejectedUnsafe++;
+                continue;
+            }
+
+            // 보안 검증: URL 항목은 반드시 http:// 또는 https://만 허용
+            var cleanTarget = rawItem.TargetPath.Trim();
+            if (rawItem.IsUrlType)
+            {
+                if (!UrlNormalizer.TryNormalize(cleanTarget, out var safeUrl, out _))
+                {
+                    rejectedUnsafe++;
+                    continue;
+                }
+                cleanTarget = safeUrl;
+            }
+
+            var clone = new HotkeyItemModel
+            {
+                Id = Guid.NewGuid(),
+                Name = string.IsNullOrWhiteSpace(rawItem.Name)
+                    ? (rawItem.IsUrlType
+                        ? UrlNormalizer.GetDefaultDisplayName(cleanTarget)
+                        : PathNormalizer.GetDefaultDisplayName(cleanTarget))
+                    : rawItem.Name.Trim(),
+                Type = rawItem.Type,
+                TargetPath = cleanTarget,
+                LaunchMode = rawItem.LaunchMode,
+                Enabled = rawItem.Enabled,
+                Extra = rawItem.Extra is null ? null : new Dictionary<string, System.Text.Json.JsonElement>(rawItem.Extra),
+            };
+
+            var targetKey = GetCanonicalTargetKey(clone);
+            if (!string.IsNullOrEmpty(targetKey) && !seenTargets.Add(targetKey))
+            {
+                skippedDup++;
+                continue;
+            }
+
+            // 단축키 안전 검증: 차단 키(Ctrl+C, Shift+A 등) 또는 중복 키는 안전하게 해제하여 가져옴
+            var combo = rawItem.ToKeyCombination();
+            if (combo is not null)
+            {
+                var validation = HotkeyValidator.Validate(combo, [], clone.Id);
+                if (validation.Outcome == ValidationOutcome.Blocked || !usedHotkeys.Add(combo))
+                {
+                    clone.SetKeyCombination(null);
+                    clearedHotkey++;
+                }
+                else
+                {
+                    clone.SetKeyCombination(combo);
+                }
+            }
+
+            result.Items.Add(clone);
+            added++;
+        }
+
+        return new ConfigImportPlan(
+            Success: true,
+            ErrorMessage: null,
+            ResultingConfig: result,
+            AddedCount: added,
+            SkippedDuplicateCount: skippedDup,
+            ClearedHotkeyCount: clearedHotkey,
+            RejectedUnsafeCount: rejectedUnsafe);
+    }
+
+    private static string GetCanonicalTargetKey(HotkeyItemModel item)
+    {
+        if (item.IsUrlType)
+            return "url:" + UrlNormalizer.NormalizeForComparison(item.TargetPath);
+        if (item.IsAppsFolderTarget)
+            return "aumid:" + item.TargetPath.Trim();
+        return "path:" + PathNormalizer.Normalize(item.TargetPath);
+    }
+}

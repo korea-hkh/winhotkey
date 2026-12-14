@@ -60,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(AddFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(AddAppFileCommand))]
     [NotifyCanExecuteChangedFor(nameof(AddUrlCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ImportConfigCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     private bool _isReadOnly;
 
@@ -114,6 +115,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Func<string?>? BrowseAppFileDialogHandler { get; set; }
     public Func<IEnumerable<HotkeyItemModel>, (string Name, string Url)?>? AddUrlDialogHandler { get; set; }
     public Func<string, string, string, string?, IEnumerable<HotkeyItemModel>, Guid, bool, (string Name, string Path, string? LaunchMode)?>? EditItemDialogHandler { get; set; }
+    public Func<string?>? ExportConfigDialogHandler { get; set; }
+    public Func<string?>? ImportConfigDialogHandler { get; set; }
+    public Func<ConfigImportMode?>? ChooseImportModeHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
 
@@ -631,6 +635,126 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void DismissCloudSyncNotice()
     {
         ShowCloudSyncNotice = false;
+    }
+
+    [RelayCommand]
+    private void ExportConfig()
+    {
+        CancelActiveRecordingIfAny();
+        var exportPath = ExportConfigDialogHandler?.Invoke();
+        if (string.IsNullOrWhiteSpace(exportPath))
+            return;
+
+        try
+        {
+            var bytes = ConfigSerializer.SerializeToUtf8Bytes(_config);
+            var writer = new AtomicFileWriter();
+            writer.Write(exportPath, bytes);
+            _logger.Info("config.exported", $"path=\"{exportPath}\" items={_config.Items.Count}");
+            SetInlineFeedback($"설정을 내보냈습니다 ({Path.GetFileName(exportPath)}).", isError: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("config.export_failed", $"ex=\"{ex.Message}\"");
+            SetInlineFeedback($"설정 내보내기에 실패했습니다: {ex.Message}", isError: true);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void ImportConfig()
+    {
+        if (IsReadOnly) return;
+
+        CancelActiveRecordingIfAny();
+        var importPath = ImportConfigDialogHandler?.Invoke();
+        if (string.IsNullOrWhiteSpace(importPath))
+            return;
+
+        try
+        {
+            var fileInfo = new FileInfo(importPath);
+            if (!fileInfo.Exists)
+            {
+                SetInlineFeedback("선택한 설정 파일을 찾을 수 없습니다.", isError: true);
+                return;
+            }
+
+            if (fileInfo.Length > 5 * 1024 * 1024)
+            {
+                SetInlineFeedback("설정 파일 크기가 너무 큽니다 (최대 5MB).", isError: true);
+                return;
+            }
+
+            var mode = Items.Count == 0
+                ? ConfigImportMode.Replace
+                : ChooseImportModeHandler?.Invoke();
+
+            if (mode is null)
+                return;
+
+            var json = File.ReadAllText(importPath);
+            var plan = ConfigImportPlanner.PlanImport(_config, json, mode.Value);
+            if (!plan.Success || plan.ResultingConfig is null)
+            {
+                SetInlineFeedback(plan.ErrorMessage ?? "설정을 가져오지 못했습니다.", isError: true);
+                return;
+            }
+
+            ApplyImportedConfig(plan.ResultingConfig);
+
+            var details = new List<string> { $"{plan.AddedCount}개 항목을 가져왔습니다" };
+            if (plan.SkippedDuplicateCount > 0)
+                details.Add($"중복 {plan.SkippedDuplicateCount}개 제외");
+            if (plan.ClearedHotkeyCount > 0)
+                details.Add($"충돌·차단 단축키 {plan.ClearedHotkeyCount}개 해제");
+            if (plan.RejectedUnsafeCount > 0)
+                details.Add($"유효하지 않은 항목 {plan.RejectedUnsafeCount}개 차단");
+
+            _logger.Info("config.imported", $"mode={mode} added={plan.AddedCount} skipped={plan.SkippedDuplicateCount} cleared={plan.ClearedHotkeyCount} rejected={plan.RejectedUnsafeCount}");
+            SetInlineFeedback(string.Join(" · ", details) + ".", isError: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("config.import_failed", $"ex=\"{ex.Message}\"");
+            SetInlineFeedback($"설정 가져오기에 실패했습니다: {ex.Message}", isError: true);
+        }
+    }
+
+    private void ApplyImportedConfig(AppConfig imported)
+    {
+        _config.Settings.DefaultLaunchMode = imported.Settings.DefaultLaunchMode;
+        _config.Settings.ShowVisualFeedback = imported.Settings.ShowVisualFeedback;
+
+        _suppressSettingCallbacks = true;
+        try
+        {
+            AllowDuplicateWindows = ExplorerPathMatcher.ParseLaunchMode(
+                _config.Settings.DefaultLaunchMode,
+                LaunchMode.FocusExisting) == LaunchMode.NewWindow;
+            ShowVisualFeedback = _config.Settings.ShowVisualFeedback;
+        }
+        finally
+        {
+            _suppressSettingCallbacks = false;
+        }
+
+        _config.Items.Clear();
+        _config.Items.AddRange(imported.Items);
+
+        Items.Clear();
+        foreach (var model in _config.Items)
+        {
+            var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
+            Items.Add(vm);
+        }
+
+        HydrateRegisteredAppIcons();
+        if (_config.Items.Any(i => i.IsAppType) && !_installedAppsService.IsCacheLoaded)
+            _ = _installedAppsService.GetInstalledAppsAsync();
+
+        _pathHealthService.CheckAll(_config.Items);
+        ApplyAllHotkeysAndUpdateStatus();
+        _configService.RequestSave(_config);
     }
 
     public void HandleDroppedPaths(IEnumerable<string> droppedPaths)
