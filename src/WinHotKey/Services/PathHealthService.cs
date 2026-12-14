@@ -1,0 +1,209 @@
+using System.Collections.Concurrent;
+using System.Net.NetworkInformation;
+using System.Windows.Threading;
+using WinHotKey.Core;
+using WinHotKey.Core.Config;
+using WinHotKey.Native;
+
+namespace WinHotKey.Services;
+
+public sealed class PathHealthService : IDisposable
+{
+    private const int ProbeTimeoutMs = 1500;
+    private const int WindowActivatedDebounceMs = 3000;
+    private const int DeviceChangeDebounceMs = 500;
+    private const int NetworkChangeDebounceMs = 2000;
+
+    private readonly Dispatcher _dispatcher;
+    private readonly LoggingService _logger;
+    private readonly ConcurrentDictionary<string, Task<PathStatus>> _activeProbes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<IReadOnlyList<HotkeyItemModel>> _itemsProvider;
+
+    private long _lastWindowActivatedCheckTicks;
+    private Timer? _deviceDebounceTimer;
+    private Timer? _networkDebounceTimer;
+    private bool _disposed;
+
+    public event Action<string, PathStatus>? PathStatusUpdated;
+
+    public PathHealthService(
+        Dispatcher dispatcher,
+        LoggingService logger,
+        Func<IReadOnlyList<HotkeyItemModel>> itemsProvider)
+    {
+        _dispatcher = dispatcher;
+        _logger = logger;
+        _itemsProvider = itemsProvider;
+
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+    }
+
+    public void CheckAll(IEnumerable<HotkeyItemModel> items)
+    {
+        if (_disposed) return;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (!item.IsSupportedFolderType || string.IsNullOrWhiteSpace(item.TargetPath))
+                continue;
+
+            var norm = PathNormalizer.Normalize(item.TargetPath);
+            if (!string.IsNullOrEmpty(norm) && seen.Add(norm))
+            {
+                _ = CheckPathInternalAsync(norm, PathNormalizer.Expand(item.TargetPath));
+            }
+        }
+    }
+
+    public void CheckAllOnWindowActivated(IEnumerable<HotkeyItemModel> items)
+    {
+        var now = Environment.TickCount64;
+        var prev = Interlocked.Read(ref _lastWindowActivatedCheckTicks);
+        if (now - prev < WindowActivatedDebounceMs)
+            return;
+
+        Interlocked.Exchange(ref _lastWindowActivatedCheckTicks, now);
+        CheckAll(items);
+    }
+
+    public void Recheck(HotkeyItemModel item)
+    {
+        if (_disposed || !item.IsSupportedFolderType || string.IsNullOrWhiteSpace(item.TargetPath))
+            return;
+
+        var norm = PathNormalizer.Normalize(item.TargetPath);
+        if (string.IsNullOrEmpty(norm))
+            return;
+
+        _ = CheckPathInternalAsync(norm, PathNormalizer.Expand(item.TargetPath));
+    }
+
+    public void NotifyVolumeDeviceChanged()
+    {
+        if (_disposed) return;
+        _deviceDebounceTimer ??= new Timer(_ => DispatchCheckAll(), null, Timeout.Infinite, Timeout.Infinite);
+        _deviceDebounceTimer.Change(DeviceChangeDebounceMs, Timeout.Infinite);
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+        _networkDebounceTimer ??= new Timer(_ => DispatchCheckAll(), null, Timeout.Infinite, Timeout.Infinite);
+        _networkDebounceTimer.Change(NetworkChangeDebounceMs, Timeout.Infinite);
+    }
+
+    private void DispatchCheckAll()
+    {
+        if (_disposed) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            CheckAll(_itemsProvider());
+        });
+    }
+
+    private async Task CheckPathInternalAsync(string normalizedPath, string expandedPath)
+    {
+        var probeTask = _activeProbes.GetOrAdd(normalizedPath, _ => RunDedicatedProbeAsync(normalizedPath, expandedPath));
+
+        var completed = await Task.WhenAny(probeTask, Task.Delay(ProbeTimeoutMs)).ConfigureAwait(false);
+        if (completed == probeTask)
+        {
+            var status = await probeTask.ConfigureAwait(false);
+            NotifyStatus(normalizedPath, status);
+        }
+        else
+        {
+            // 1.5초 초과 -> 즉시 Offline 표시, 실제 완료 시 자연 복구 갱신
+            NotifyStatus(normalizedPath, PathStatus.Offline);
+            _ = probeTask.ContinueWith(
+                t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion)
+                        NotifyStatus(normalizedPath, t.Result);
+                },
+                TaskScheduler.Default);
+        }
+    }
+
+    private Task<PathStatus> RunDedicatedProbeAsync(string normalizedPath, string expandedPath)
+    {
+        var tcs = new TaskCompletionSource<PathStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var exists = Directory.Exists(expandedPath);
+                tcs.TrySetResult(exists ? PathStatus.Ok : PathStatus.Missing);
+            }
+            catch
+            {
+                tcs.TrySetResult(PathStatus.Missing);
+            }
+            finally
+            {
+                _activeProbes.TryRemove(normalizedPath, out _);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "WinHotKey-PathProbe",
+        };
+
+        thread.Start();
+        return tcs.Task;
+    }
+
+    private void NotifyStatus(string normalizedPath, PathStatus status)
+    {
+        if (_disposed) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            PathStatusUpdated?.Invoke(normalizedPath, status);
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        _deviceDebounceTimer?.Dispose();
+        _networkDebounceTimer?.Dispose();
+    }
+}
+
+public sealed class WindowsDropPathInspector : IDropPathInspector
+{
+    private const int DirCheckTimeoutMs = 500;
+
+    public bool IsDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        var task = Task.Run(() =>
+        {
+            try
+            {
+                return Directory.Exists(path);
+            }
+            catch
+            {
+                return false;
+            }
+        });
+
+        return task.Wait(DirCheckTimeoutMs) && task.Result;
+    }
+
+    public string? ResolveShortcutTarget(string lnkPath)
+    {
+        return ShortcutResolver.ResolveLnkTarget(lnkPath);
+    }
+}

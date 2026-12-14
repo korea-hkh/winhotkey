@@ -1,0 +1,141 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace WinHotKey.Native;
+
+internal static class NativeMethods
+{
+    public const int WM_HOTKEY = 0x0312;
+    public const int WM_DEVICECHANGE = 0x0219;
+
+    public const int DBT_DEVICEARRIVAL = 0x8000;
+    public const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
+    public const uint DBT_DEVTYP_VOLUME = 0x00000002;
+
+    public const int WS_EX_TOOLWINDOW = 0x00000080;
+    public const int WS_EX_NOACTIVATE = 0x08000000;
+
+    public const uint MOD_ALT = 0x0001;
+    public const uint MOD_CONTROL = 0x0002;
+    public const uint MOD_SHIFT = 0x0004;
+    public const uint MOD_NOREPEAT = 0x4000;
+
+    public const int ERROR_HOTKEY_ALREADY_REGISTERED = 1409;
+
+    public const uint MAPVK_VK_TO_VSC = 0;
+    public const uint MAPVK_VK_TO_CHAR = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DEV_BROADCAST_HDR
+    {
+        public uint dbch_size;
+        public uint dbch_devicetype;
+        public uint dbch_reserved;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RegisterHotKey(nint hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnregisterHotKey(nint hWnd, int id);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+    [DllImport("user32.dll")]
+    public static extern nint GetKeyboardLayout(uint idThread);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint MapVirtualKeyExW(uint uCode, uint uMapType, nint dwhkl);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetKeyNameTextW(int lParam, [Out] char[] lpString, int cchSize);
+}
+
+internal static class ShortcutResolver
+{
+    private const uint STGM_READ = 0x00000000;
+    private const uint SLGP_RAWPATH = 0x0004;
+
+    public static string? ResolveLnkTarget(string lnkPath)
+    {
+        if (string.IsNullOrWhiteSpace(lnkPath) || !File.Exists(lnkPath))
+            return null;
+
+        try
+        {
+            var shellLink = (IShellLinkW)new ShellLinkCoClass();
+            try
+            {
+                var persistFile = (IPersistFile)shellLink;
+                persistFile.Load(lnkPath, STGM_READ);
+
+                var buffer = new StringBuilder(1024);
+                shellLink.GetPath(buffer, buffer.Capacity, nint.Zero, SLGP_RAWPATH);
+                var result = buffer.ToString();
+                if (string.IsNullOrWhiteSpace(result))
+                {
+                    buffer.Clear();
+                    shellLink.GetPath(buffer, buffer.Capacity, nint.Zero, 0);
+                    result = buffer.ToString();
+                }
+
+                return string.IsNullOrWhiteSpace(result) ? null : result;
+            }
+            finally
+            {
+                Marshal.FinalReleaseComObject(shellLink);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [ComImport]
+    [Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLinkCoClass { }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    private interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, nint pfd, uint fFlags);
+        void GetIDList(out nint ppidl);
+        void SetIDList(nint pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+        void Resolve(nint hwnd, uint fFlags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("0000010b-0000-0000-C000-000000000046")]
+    private interface IPersistFile
+    {
+        void GetClassID(out Guid pClassID);
+        [PreserveSig]
+        int IsDirty();
+        void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+        void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+        void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+        void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+    }
+}

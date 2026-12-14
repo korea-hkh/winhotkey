@@ -1,0 +1,67 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace WinHotKey.Core.Config;
+
+public sealed class AppConfig
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+    public AppSettings Settings { get; set; } = new();
+    public List<HotkeyItemModel> Items { get; set; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class AppSettings
+{
+    public bool StartAtLogin { get; set; }
+    public string DefaultLaunchMode { get; set; } = "newWindow";
+    public bool ShowVisualFeedback { get; set; }
+    public bool HasShownTrayHint { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class HotkeyItemModel
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = string.Empty;
+    public string Type { get; set; } = "folder";
+    public string TargetPath { get; set; } = string.Empty;
+    public string? LaunchMode { get; set; }
+    public KeyCombinationDto? Hotkey { get; set; }
+    public bool Enabled { get; set; } = true;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    public bool IsSupportedFolderType =>
+        string.Equals(Type, "folder", StringComparison.OrdinalIgnoreCase);
+
+    public KeyCombination? ToKeyCombination()
+    {
+        if (Hotkey is null || Hotkey.VirtualKey <= 0)
+            return null;
+
+        if (KeyCombination.ContainsUnsupportedWinModifier(Hotkey.Modifiers))
+            return null;
+
+        var mods = KeyCombination.ParseModifiers(Hotkey.Modifiers);
+        return new KeyCombination(mods, Hotkey.VirtualKey);
+    }
+
+    public void SetKeyCombination(KeyCombination? combo)
+    {
+        Hotkey = combo is null
+            ? null
+            : new KeyCombinationDto(combo.ToModifierNames(), combo.VirtualKey);
+    }
+}
+
+public sealed record KeyCombinationDto(
+    string[] Modifiers,
+    int VirtualKey);

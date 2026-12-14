@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- WPF ThemeMode는 .NET 10에서 [Experimental("WPF0001")], WPF 앱의 manifest DPI 설정에 대한 WFO0003 억제 -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <AssemblyName>WinHotKey</AssemblyName>
+    <RootNamespace>WinHotKey</RootNamespace>
+    <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
+    <Version>1.0.0</Version>
+    <Authors>WinHotKey</Authors>
+    <Product>WinHotKey</Product>
+    <Description>Windows 전역 폴더 단축키 런처</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color, Brush 등) -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinHotKey.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="Assets\tray.ico" />
+    <EmbeddedResource Include="Assets\tray-paused.ico" />
+  </ItemGroup>
+</Project>
