@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.1 (통합본)** |
-| 대상 제품 버전 | v1.0 (MVP, 포터블) |
+| 문서 버전 | **Rev 1.2 (v1.0~v1.2 현행화)** |
+| 대상 제품 버전 | v1.0 (MVP) / v1.1 (고도화) / **v1.2 (화면 클릭 단축키)** |
 | 작성일 | 2026-12-14 |
-| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.5 동결) |
+| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.7) |
 
 > [!NOTE]
 > 이 문서는 PRD의 요구사항을 **어떻게** 구현할지 정의합니다. 요구사항 ID(F-xx)는 [PRD.md](./PRD.md)를 따릅니다. PRD와 이 문서가 충돌하면 **PRD가 우선**이며, 이 문서는 구현 중 실측 결과에 따라 갱신합니다.
@@ -47,14 +47,24 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <!-- WPF ThemeMode는 .NET 10에서 [Experimental("WPF0001")] -->
-    <NoWarn>$(NoWarn);WPF0001</NoWarn>
-    <Version>1.0.0</Version>
+    <!-- WPF ThemeMode는 .NET 10에서 [Experimental("WPF0001")], WPF 앱의 manifest DPI 설정에 대한 WFO0003 억제 -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <AssemblyName>WinHotKey</AssemblyName>
+    <RootNamespace>WinHotKey</RootNamespace>
+    <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
+    <Version>1.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color 등) -->
+    <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color, Brush 등) -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinHotKey.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
 </Project>
 ```
@@ -96,6 +106,8 @@ flowchart TB
         APP["App 구성 루트<br/>(Lazy MainWindow + Exit/SessionEnding)"]
         MW["MainWindow + ViewModels (지연 생성)"]
         REC["HotkeyRecorderBox<br/>(RecordingSession 3상태 FSM)"]
+        PICK["ScreenPickerSession<br/>(모니터별 물리 좌표 오버레이)"]
+        OSD["OsdFeedbackService<br/>(OsdOverlayWindow 650ms)"]
         MSG["HiddenMessageWindow<br/>(숨김 최상위 창 — WM_HOTKEY / WM_DEVICECHANGE)"]
         HK["GlobalHotkeyService<br/>(ApplyAll + SuspendReason 플래그)"]
         TRAY["TrayIconService (NotifyIcon)"]
@@ -104,16 +116,18 @@ flowchart TB
     subgraph Core ["순수 로직 Core/ (단위 테스트 대상, WPF·Win32 비의존)"]
         VAL["HotkeyValidator"]
         MAP["KeyCaptureMapper & KeyFormatter"]
-        NORM["PathNormalizer"]
-        SER["ConfigSerializer + Migrations"]
-        SUP["StartupDecision"]
-        DROP["DropClassifier"]
-        FSM["RecordingSession"]
+        NORM["PathNormalizer & UrlNormalizer"]
+        CLICK["ClickTargetSpec & ExplorerPathMatcher"]
+        SER["ConfigSerializer + ConfigImportPlanner"]
+        SUP["StartupDecision & WindowBoundsValidator"]
+        DROP["DropClassifier & AppSearchMatcher"]
+        FSM["RecordingSession & Localization/Strings"]
     end
 
     subgraph BG ["백그라운드 / 격리 스레드"]
-        LAUNCH["LaunchCoordinator<br/>(항목별 단일 비행 + 격리 STA 스레드, 상한 8)"]
-        PATH["PathHealthService<br/>(경로별 전용 스레드 + 1.5s 타임아웃)"]
+        LAUNCH["LaunchCoordinator<br/>(6종 실행 전략 + 항목별 단일 비행 + 격리 STA 상한 8)"]
+        PATH["PathHealthService<br/>(폴더·앱·URL·화면범위 상태 확인)"]
+        APPS["InstalledAppsService<br/>(설치된 앱 캐싱)"]
         CFG["ConfigService<br/>(300ms 디바운스 + 단일 writer + AtomicFileWriter)"]
         SI["SingleInstanceService<br/>(Local\\Mutex + SID ACL NamedPipe 서버)"]
         LOG["LoggingService (비동기 큐 + 단일 소비 스레드)"]
@@ -121,12 +135,17 @@ flowchart TB
 
     MSG -->|"WM_HOTKEY(id)"| HK
     HK -->|"HotkeyPressed(itemId)"| LAUNCH
+    LAUNCH -->|"성공(ActionKind)"| OSD
     LAUNCH -->|"실패/지연"| PATH
     MSG -->|"WM_DEVICECHANGE"| PATH
     REC --> MAP
     REC --> VAL
     REC --> FSM
     REC --> HK
+    PICK --> HK
+    PICK --> CLICK
+    MW --> PICK
+    MW --> APPS
     MW --> CFG
     MW --> NORM
     MW --> DROP
@@ -137,25 +156,36 @@ flowchart TB
     APP --> MW
 ```
 
-### 3.2 F-11 (v1.1 기존 창 포커스) 확장 지점
+### 3.2 실행 전략 구조 (`IFolderLaunchStrategy`, v1.0~v1.2)
 ```csharp
 public enum LaunchMode { NewWindow, FocusExisting }
+public enum LaunchActionKind { Opened, Focused, Minimized, Clicked, Failed }
 
 public sealed record LaunchResult(
     bool Success,
     PathStatus ObservedStatus,
     int? Win32ErrorCode = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    LaunchActionKind ActionKind = LaunchActionKind.Opened);
 
 public interface IFolderLaunchStrategy
 {
     // 격리된 백그라운드 STA 스레드에서 호출됨.
     LaunchResult Launch(string expandedPath);
 }
-// v1.0: ShellExecuteLaunchStrategy (항상 새 창 — 디렉터리 검증 + ShellExecute)
-// v1.1: FocusOrOpenLaunchStrategy (IShellWindows 매칭 → 포커스, 없으면 ShellExecuteLaunchStrategy 위임)
 ```
-`LaunchCoordinator`는 항목의 `launchMode`(없으면 전역 `defaultLaunchMode`)에 따라 전략을 선택한다. v1.0은 `newWindow` 외 값을 모두 `newWindow`로 처리하되 원본 문자열은 설정에 보존한다.
+`LaunchCoordinator`는 항목의 `type`과 유효 실행 모드(`item.LaunchMode ?? settings.DefaultLaunchMode`)에 따라 아래 6종 전략 중 하나를 선택한다.
+
+| 항목 `type` | 실행 모드 | 전략 구현체 | 동작 |
+| :--- | :--- | :--- | :--- |
+| `folder` | `newWindow` | `ShellExecuteLaunchStrategy` | 디렉터리 검증 + `ShellExecute` 새 창 |
+| `folder` | `focusExisting` | `FocusOrOpenFolderStrategy` (F-11) | `IShellWindows` 탐색(활성 탭 우선) → 기존 창 포커스, 없으면 새 창 위임 |
+| `app` | `newWindow` | `AppLaunchStrategy` (F-14) | `shell:AppsFolder\<AUMID>` 또는 `.exe`/`.lnk` 실행 |
+| `app` | `focusExisting` | `FocusOrToggleAppStrategy` (F-14) | 실행 중인 `.exe` 창 포커스↔최소화 토글, 아니면 `AppLaunchStrategy` 위임 |
+| `url` | — | `UrlLaunchStrategy` | `http`/`https` 검증 후 기본 브라우저로 열기 |
+| `click` | — | `ScreenClickLaunchStrategy` (F-16) | 수식 키 해제 대기/주입 → 좌표 범위 확인 → `SendInput` 클릭(+커서 복귀) |
+
+실행 성공 시 `LaunchSucceeded(item, ActionKind)` 이벤트를 UI 스레드로 전달해 상단 OSD 배너(`OsdFeedbackService`)를 표시한다.
 
 ### 3.3 스레딩 모델 및 동기화 규칙
 | 스레드 | 담당 | 금지 사항 |
@@ -170,43 +200,62 @@ public interface IFolderLaunchStrategy
 > [!IMPORTANT]
 > **Win32 스레드 친화성 규칙**: `RegisterHotKey`와 `UnregisterHotKey`는 반드시 `HiddenMessageWindow`를 생성한 **UI STA 스레드**에서 호출해야 합니다. `GlobalHotkeyService` 진입부에서 `Dispatcher.CheckAccess()` 검증을 강제합니다.
 
-### 3.4 솔루션 구조
+### 3.4 솔루션 구조 (v1.2 기준)
 ```text
 hotkey/
 ├── WinHotKey.sln
+├── README.txt / LICENSE.txt
 ├── docs/
 │   ├── PRD.md
 │   ├── TRD.md
+│   ├── perf-v1.0.md
 │   └── assets/
 ├── src/WinHotKey/
 │   ├── WinHotKey.csproj
 │   ├── app.manifest
-│   ├── App.xaml / App.xaml.cs          # 구성 루트, Lazy MainWindow, Exit/SessionEnding 정리
-│   ├── Assets/                         # app.ico, tray.ico, tray-paused.ico (16/20/24/32/48px)
-│   ├── Core/                           # 순수 로직 — WPF/Win32 참조 금지
+│   ├── App.xaml / App.xaml.cs              # 구성 루트, Lazy MainWindow, Exit/SessionEnding 정리
+│   ├── Assets/                             # app.ico, tray.ico, tray-paused.ico
+│   ├── Core/                               # 순수 로직 — WPF/Win32 참조 금지
+│   │   ├── StatusEnums.cs                  # HotkeyStatus, PathStatus, LaunchMode, LaunchActionKind
 │   │   ├── KeyCombination.cs
 │   │   ├── KeyCaptureMapper.cs
 │   │   ├── KeyFormatter.cs
 │   │   ├── HotkeyValidator.cs
 │   │   ├── PathNormalizer.cs
-│   │   ├── DropClassifier.cs
+│   │   ├── UrlNormalizer.cs                # http/https 검증, .url 파싱
+│   │   ├── ClickTargetSpec.cs              # F-16 click:// 스펙, 범위 판정, 가상 데스크톱 정규화
+│   │   ├── ExplorerPathMatcher.cs          # F-11 탐색기 경로·활성 탭 매칭
+│   │   ├── WindowBoundsValidator.cs        # F-12 멀티 모니터 창 위치 안전 복원
+│   │   ├── AppSearchMatcher.cs             # F-14 앱 검색·한글 초성 매칭
+│   │   ├── DropClassifier.cs               # 폴더 / .exe / .lnk / .url / 웹 URL 분류
 │   │   ├── StartupDecision.cs
 │   │   ├── RecordingSession.cs
+│   │   ├── Localization/
+│   │   │   └── Strings.cs                  # 한국어/English 실시간 리소스 전환
 │   │   └── Config/
-│   │       ├── AppConfig.cs
-│   │       ├── AppJsonSerializerContext.cs
-│   │       ├── ConfigSerializer.cs
-│   │       └── Migrations/
+│   │       ├── AppConfig.cs                # schemaVersion=1, 4종 type, WindowBounds, Language
+│   │       ├── ConfigSerializer.cs         # AppJsonSerializerContext + 마이그레이션 파이프라인
+│   │       └── ConfigImportPlanner.cs      # JSON 내보내기/가져오기(병합·덮어쓰기) 보안 검증
 │   ├── Native/
-│   │   ├── NativeMethods.cs            # P/Invoke 및 Shell COM(IShellLinkW) 선언 모음
-│   │   ├── INativeHotkeyApi.cs         # 단위 테스트용 추상화
-│   │   ├── IKeyboardLayoutApi.cs       # KeyFormatter 테스트용 추상화
-│   │   └── HiddenMessageWindow.cs      # 숨김 최상위 메시지 창
+│   │   ├── NativeMethods.cs                # RegisterHotKey, 키보드, IShellLinkW 등 P/Invoke
+│   │   ├── INativeHotkeyApi.cs             # 단위 테스트용 추상화
+│   │   ├── HiddenMessageWindow.cs          # 숨김 최상위 메시지 창
+│   │   ├── ExplorerInterop.cs              # F-11 IShellWindows / 포그라운드 창 Win32
+│   │   ├── MonitorInterop.cs               # F-12 모니터 WorkArea DIP 조회
+│   │   └── ScreenClickInterop.cs           # F-16 SendInput 클릭, 수식 키 해제, 가상 데스크톱/창 조회
 │   ├── Services/
-│   │   ├── GlobalHotkeyService.cs
+│   │   ├── GlobalHotkeyService.cs          # ApplyAll + SuspendReason(UserPause|Recording|Picking)
 │   │   ├── LaunchCoordinator.cs
 │   │   ├── ShellExecuteLaunchStrategy.cs
-│   │   ├── PathHealthService.cs
+│   │   ├── FocusOrOpenFolderStrategy.cs    # F-11 폴더 포커스 + F-14 FocusOrToggleAppStrategy
+│   │   ├── AppLaunchStrategy.cs            # F-14 앱 실행 (AUMID / .exe / .lnk)
+│   │   ├── UrlLaunchStrategy.cs            # URL 실행
+│   │   ├── ScreenClickLaunchStrategy.cs    # F-16 화면 클릭 실행
+│   │   ├── ScreenPickerSession.cs          # F-16 멀티 모니터 좌표 피커 세션
+│   │   ├── WindowFocusService.cs           # F-11/F-14 창 활성화·최소화 토글
+│   │   ├── InstalledAppsService.cs         # F-14 설치 앱 열거·캐싱
+│   │   ├── OsdFeedbackService.cs           # F-13 상단 배너 서비스
+│   │   ├── PathHealthService.cs            # 폴더·앱·URL·화면범위 상태 확인 (+DisplaySettingsChanged)
 │   │   ├── ConfigService.cs
 │   │   ├── AtomicFileWriter.cs
 │   │   ├── SingleInstanceService.cs
@@ -217,10 +266,13 @@ hotkey/
 │   │   ├── MainViewModel.cs
 │   │   └── HotkeyItemViewModel.cs
 │   └── Views/
-│       ├── MainWindow.xaml
-│       ├── EditItemDialog.xaml
-│       └── Controls/HotkeyRecorderBox.xaml
-└── tests/WinHotKey.Tests/
+│       ├── MainWindow.xaml(.cs)
+│       ├── EditItemDialog.xaml(.cs)        # 폴더·앱·URL 편집/URL 추가 창
+│       ├── EditClickItemDialog.xaml(.cs)   # F-16 클릭 항목 편집 창
+│       ├── OsdOverlayWindow.xaml(.cs)      # F-13 상단 OSD 배너
+│       ├── ScreenPickerOverlayWindow.xaml(.cs) # F-16 모니터별 십자선 피커 오버레이
+│       └── Controls/HotkeyRecorderBox.xaml(.cs)
+└── tests/WinHotKey.Tests/                  # 13개 테스트 파일, 총 174개 테스트 케이스
 ```
 
 ### 3.5 시작 및 종료 순서
@@ -306,6 +358,7 @@ public enum SuspendReason
     None      = 0,
     UserPause = 1 << 0, // 트레이 '단축키 일시 중지'
     Recording = 1 << 1, // 단축키 녹화 중
+    Picking   = 1 << 2, // v1.2: 화면 좌표 피커 진행 중
 }
 
 public interface IGlobalHotkeyService : IDisposable
@@ -326,6 +379,7 @@ public interface IGlobalHotkeyService : IDisposable
 | :--- | :--- |
 | 사용자가 트레이 `일시 중지` 중 단축키 녹화 시작 → 종료 | `Suspend(Recording)` 추가 → 종료 시 `Resume(Recording)`만 제거 → `UserPause`가 남아 있으므로 전역 단축키는 계속 꺼진 상태 유지, `desired`만 최신화 |
 | 일반 상태에서 녹화 시작 → 종료 | `Suspend(Recording)` → 확정 시 `desired` 갱신 후 `Resume(Recording)` → 즉시 전체 재등록 및 실패 항목 검사 |
+| 화면 좌표 피커 진입 → 완료/취소 (v1.2) | `Suspend(Picking)` 추가 → 피커 종료 시 `Resume(Picking)` 제거 (`UserPause` 보존) |
 | 체크박스·삭제·재시도 | 모델 변경 후 `ApplyAll(활성 항목 전체)` 호출 (항목 수 수십 개 이하라 비용 무시 가능) |
 
 ### 4.4 잠금·절전·RDP
@@ -460,9 +514,11 @@ public void Launch(HotkeyItemModel item)
 5. 트레이 `빠른 열기`도 동일한 `LaunchCoordinator.Launch`를 사용한다.
 
 ### 6.2 `PathHealthService`
-- **정규화 경로당 동시 1개 확인**: `ConcurrentDictionary<string, Task<PathStatus>>`로 중복 스캔 방지.
-- **전용 Background 스레드 실행**: 막힌 UNC/Drive `Directory.Exists`가 .NET ThreadPool을 고갈시키지 않도록 경로별 전용 Background 스레드에서 수행.
-- **1,500ms 타임아웃**: 1.5초 내 미응답 시 즉시 `PathStatus.Offline` 통지. 뒤늦게 응답이 도착하면 최종 값(`Ok`/`Missing`)으로 자연 복구 갱신.
+- **항목 유형별 상태 확인**:
+  - `folder`: 정규화 경로당 동시 1개 전용 Background 스레드에서 `Directory.Exists` 수행 (1,500ms 초과 시 즉시 `PathStatus.Offline`, 응답 도착 시 자연 복구).
+  - `app`: `shell:AppsFolder\` 항목은 `InstalledAppsService` 캐시 존재 여부 확인, 일반 `.exe`/`.lnk`는 백그라운드 `File.Exists` 확인.
+  - `url`: `UrlNormalizer.TryNormalize`로 `http`/`https` 유효성 검증.
+  - `click` (v1.2): `ClickTargetSpec.TryParse` + `ScreenClickInterop.IsWithinCurrentScreens`로 현재 연결된 모니터 영역 포함 여부 검증 (`screen` 모드가 화면 밖이면 `PathStatus.Missing` → UI에 `화면 범위 밖` 표시).
 
 | 트리거 | 구현 |
 | :--- | :--- |
@@ -471,6 +527,7 @@ public void Launch(HotkeyItemModel item)
 | 항목 추가·편집 | 해당 항목 `Recheck` |
 | 드라이브 연결·해제 | `HiddenMessageWindow`의 `WM_DEVICECHANGE` (`DBT_DEVICEARRIVAL` / `DBT_DEVICEREMOVECOMPLETE`, `DBT_DEVTYP_VOLUME`) → `CheckAll()` (500ms 디바운스) |
 | 네트워크 변화 | `NetworkChange.NetworkAvailabilityChanged`, `NetworkAddressChanged` → `CheckAll()` (2초 디바운스) |
+| 디스플레이 구성 변화 (v1.2) | `SystemEvents.DisplaySettingsChanged` → `CheckAll()` (모니터 분리·해상도 변경 시 `click` 좌표 범위 즉시 재판정) |
 | 실행 실패 | 해당 항목 `Recheck` |
 | (조건부) 주기 확인 | Phase 0 `Q-3` 실측 결과 Drive 연결 알림이 오지 않으면, `Offline` 항목만 60초 간격 재확인 |
 
@@ -526,15 +583,17 @@ flowchart LR
 3. 파싱 실패 → `config.json.bak` 로드 시도 → 성공 시 `bak`을 `config.json`으로 복사하고 알림.
 4. 둘 다 실패 → `config.json`을 `config.json.corrupt.yyyyMMddHHmmss`로 이름 변경해 보존, 기본 설정으로 시작 및 알림.
 
-### 7.4 스키마 (`schemaVersion: 1`) 및 직렬화 규칙
+### 7.4 스키마 (`schemaVersion: 1`, v1.2 호환) 및 직렬화 규칙
 ```json
 {
   "schemaVersion": 1,
   "settings": {
     "startAtLogin": false,
-    "defaultLaunchMode": "newWindow",
+    "defaultLaunchMode": "focusExisting",
     "showVisualFeedback": false,
-    "hasShownTrayHint": false
+    "hasShownTrayHint": false,
+    "language": "ko",
+    "windowBounds": { "left": 590, "top": 295, "width": 740, "height": 490 }
   },
   "items": [
     {
@@ -545,10 +604,24 @@ flowchart LR
       "launchMode": null,
       "hotkey": { "modifiers": ["Control", "Alt"], "virtualKey": 49 },
       "enabled": true
+    },
+    {
+      "id": "660e8400-e29b-41d4-a716-446655440001",
+      "name": "녹화 시작 버튼",
+      "type": "click",
+      "targetPath": "click://screen/1240,680?button=left&restore=1",
+      "launchMode": null,
+      "hotkey": { "modifiers": ["Control", "Alt"], "virtualKey": 51 },
+      "enabled": true
     }
   ]
 }
 ```
+- **지원 `type` 값**: `"folder"`, `"app"`(로컬 `.exe`/`.lnk` 또는 `shell:AppsFolder\<AUMID>`), `"url"`(`http://`·`https://`), `"click"`(`click://<mode>/<x>,<y>?button=<btn>&restore=<0|1>`). 기존 `schemaVersion: 1`을 유지해 구버전 앱에서도 전방 호환성을 깨지 않는다.
+- **JSON 내보내기/가져오기 (`ConfigImportPlanner`)**:
+  - 모드: `Merge`(기존 유지 + 중복 대상 건너뛰기) / `Replace`(목록·환경 설정 덮어쓰기).
+  - 기기 종속 값(`startAtLogin`, `hasShownTrayHint`, `windowBounds`)은 항상 현재 PC 값을 유지.
+  - 보안·무결성 필터: 비정상 `url`(비 `http`/`https`)·비정상 `click` 스펙은 `RejectedUnsafeCount`로 거부, 차단 단축키(`Ctrl+C` 등)나 중복 단축키는 안전하게 해제(`ClearedHotkeyCount`)한 뒤 항목만 가져온다.
 - **Source Generation + 한글 비이스케이프 결합**:
   ```csharp
   var options = new JsonSerializerOptions
@@ -613,8 +686,40 @@ flowchart LR
 ### 8.4 메인 창 (`MainWindow` — Lazy Init)
 - `App.xaml`: `ThemeMode="System"`, `ShutdownMode="OnExplicitShutdown"`.
 - `--minimized` 기동 시에는 `MainWindow`를 생성하지 않고 트레이 클릭 또는 IPC `ACTIVATE` 최초 수신 시점에 **지연 생성**한다(대기 메모리 ≤ 70MB 달성).
-- `Closing`: 트레이 `종료` 플래그가 아니면 `e.Cancel = true; Hide();`. 최초 숨김이면 트레이 알림 + `hasShownTrayHint = true` 저장.
-- `WindowStartupLocation = CenterScreen`, 기본 720×480, 최소 640×420.
+- `Closing`: 트레이 `종료` 플래그가 아니면 `e.Cancel = true; Hide();`. 최초 숨김이면 트레이 알림 + `hasShownTrayHint = true` 저장. 창 닫기/숨김 시 현재 위치·크기를 `WindowBoundsDto`로 저장한다.
+- `WindowStartupLocation`: 저장된 `windowBounds`가 `WindowBoundsValidator.ValidateOrFallback`을 통과하면 `Manual`로 복원, 모니터 분리 등으로 화면 밖이면 `CenterScreen`으로 안전 복귀. 기본 740×490, 최소 640×420.
+
+### 8.5 v1.1 고도화 구현 명세 (F-11~F-14, URL, 다국어)
+- **F-11 기존 탐색기 창 스마트 포커스**: `ExplorerInterop`이 COM `IShellWindows`로 열린 파일 탐색기 창과 Windows 11 활성 탭 경로를 열거하고, `ExplorerPathMatcher.FindBestMatchingWindow`가 정규화 경로와 일치하는 창(활성 탭 우선)을 선택한다. `WindowFocusService.FocusWindow`가 최대화 상태를 보존하면서 해당 창을 포그라운드로 활성화한다.
+- **F-12 멀티 모니터 창 위치 복원**: `MonitorInterop.GetAllMonitorWorkAreasInDips`로 각 모니터의 작업 영역(DIP)을 수집하고, `WindowBoundsValidator`가 최소 가시 영역을 만족하는지 판정해 안전 복원한다.
+- **F-13 상단 OSD 배너**: `OsdFeedbackService`가 단일 `OsdOverlayWindow`를 재사용해 활성 모니터 상단 중앙에 650ms 동안 표시한다. 창 확장 스타일에 `WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`를 부여해 마우스 클릭을 투과시키고 포커스를 빼앗지 않는다.
+- **F-14 앱 감지·실행·토글**: `InstalledAppsService`가 `shell:AppsFolder`의 설치된 앱 목록을 백그라운드 캐싱하고, `AppSearchMatcher`가 일반 부분 일치 + 한글 초성 검색(예: `ㄱㅅㄱ` → `계산기`)을 제공한다. `FocusOrToggleAppStrategy`는 실행 중인 `.exe` 창이 포그라운드면 최소화, 아니면 포커스로 토글한다.
+- **URL 및 다국어**: `UrlNormalizer`가 `http`/`https`만 허용하고 `.url` 인터넷 바로가기 파일 드롭을 파싱한다. `Core/Localization/Strings.cs`가 `INotifyPropertyChanged` 바인딩을 통해 앱 재시작 없이 한국어/English를 실시간 전환한다.
+
+### 8.6 v1.2 화면 특정 위치 클릭 엔진 명세 (F-16)
+#### 1) 좌표 모델 및 정규화 (`Core/ClickTargetSpec.cs`)
+- **URI 스펙**: `click://<mode>/<x>,<y>?button=<left|doubleLeft|right>&restore=<1|0>` (`mode`는 `screen` 또는 `activeWindow`).
+- **유효 범위**: 좌표는 `[-32768, 32767]`, `activeWindow` 모드는 음수 오프셋 금지(`x >= 0 && y >= 0`).
+- **실행 시 좌표 해석 (`ResolveAbsolutePoint`)**:
+  - `screen`: 물리 좌표 `(X, Y)`가 현재 모니터 목록(`GetAllMonitorPhysicalBounds`) 중 하나에 포함되는지 판정.
+  - `activeWindow`: 포그라운드 창(`GetForegroundWindow` + `GetWindowRect`) 기준 `(win.Left + X, win.Top + Y)`가 창 내부 및 모니터 영역 안인지 판정.
+- **가상 데스크톱 정규화 (`NormalizeToVirtualDesktop`)**: Win32 `SendInput(MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)`의 `[0, 65535]` 공간으로 변환할 때 픽셀 중앙 `+0.5` 보정(`Floor(((rel + 0.5) * 65536.0) / size)`)을 적용해 역변환 시 0px 오차를 보장한다.
+
+#### 2) 멀티 모니터·이종 DPI 좌표 피커 (`ScreenPickerSession` + `ScreenPickerOverlayWindow`)
+- 단일 큰 창을 가상 데스크톱 전체에 펼치면 이종 DPI(100%/150%) 경계에서 WPF 스케일링 오차가 생기므로, **모니터마다 `ScreenPickerOverlayWindow` 인스턴스를 개별 생성**하고 Win32 `SetWindowPos(HWND_TOPMOST, Left, Top, Width, Height)`로 물리 픽셀 경계에 정확히 배치한다.
+- 피커 진입 시 메인 창을 일시 숨기고 `GlobalHotkeyService.Suspend(SuspendReason.Picking)`으로 전역 단축키를 비활성화한다(종료 시 `Resume(Picking)`).
+- 16ms `DispatcherTimer`로 `GetCursorPos` 물리 좌표를 읽어 현재 커서가 위치한 모니터 오버레이에만 십자선·타겟 링·실시간 `(X, Y)` HUD 배너를 렌더링한다(상단 115 DIP 이내에서는 HUD를 하단으로 자동 회피).
+- 좌클릭 `Down` 시 `GetCursorPos`로 물리 좌표를 캡처하고 `CaptureMouse()`로 클릭 이벤트를 흡수하며, `Up` 시 확정한다(`Esc` 또는 우클릭 `Down`+`Up`은 취소).
+- 모든 오버레이를 숨기고 닫은 뒤 컴포지터 반영을 위해 25ms 대기 후 `WindowFromPoint` → `GetAncestor(GA_ROOT)` → `GetWindowRect`/`GetWindowTextW`로 클릭 지점 아래 실제 대상 창의 상대 오프셋 `(dx, dy)`을 계산해 `EditClickItemDialog`에 전달한다.
+
+#### 3) 클릭 실행 및 수식 키 간섭 방지 (`ScreenClickLaunchStrategy` + `ScreenClickInterop`)
+1. **수식 키 간섭 방지 (`WaitOrReleaseModifiers(300)`)**: `GetAsyncKeyState`로 좌/우 `Ctrl`, `Alt`, `Shift` 눌림을 10ms 간격으로 최대 300ms 대기하고, 300ms 후에도 눌려 있는 수식 키에는 `SendInput(INPUT_KEYBOARD, KEYEVENTF_KEYUP)`을 주입해 대상 앱의 `Ctrl+Click` 오동작을 차단한다.
+2. **정확한 물리 픽셀 클릭 (`PerformClick`)**:
+   - `restoreCursor == true`이면 `GetCursorPos`로 현재 커서 좌표를 저장한다.
+   - 혼합 DPI 환경의 커서 이동 정밀도를 위해 `SetCursorPos(absX, absY)`를 선행 호출한 뒤, 정규화 좌표로 `SendInput`(`MOVE` + `DOWN` + `UP`, `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`)을 전송한다.
+   - `DoubleLeft`는 35ms 간격으로 2회 클릭 입력을 전송한다.
+   - 커서 복귀가 켜져 있으면 대상 창이 `WM_*BUTTONUP`을 처리하도록 25ms 대기 후 `SetCursorPos(savedX, savedY)`로 원위치시킨다.
+3. **UI/트레이 통합**: 하단 액션 바 `[ + | - | ⌖ ]` 전용 버튼, `EditClickItemDialog`(좌표 기준·버튼·커서 복귀·위치 다시 찍기·UIPI 안내), 이름 더블클릭 시 즉시 실행 대신 편집 창 오픈, 트레이 `빠른 열기`에서 `click` 항목 제외.
 
 ---
 
@@ -643,7 +748,7 @@ flowchart LR
   ```
   - **핵심 실측 근거**: `EnableCompressionInSingleFile=true`는 번들을 프라이빗 힙에 압축 해제해 대기 메모리(Private Working Set)가 `111.23 MB`로 치솟는 반면, **`EnableCompressionInSingleFile=false`**는 디스크 파일 백업 매핑을 사용해 **대기 메모리 `23.09 MB`**(목표 ≤ 70 MB의 1/3)를 달성하면서도 ZIP 크기(`66.99 MB`)·폴더 크기(`166.89 MB`)·파일 수(9개)·`%TEMP%` 무추출을 모두 만족한다.
 - 트리밍(`PublishTrimmed`)은 WPF 미지원이므로 사용하지 않는다.
-- ZIP 구조: `WinHotKey-1.0.0-win-x64.zip` → `WinHotKey/` (`WinHotKey.exe`, WPF 네이티브 DLL 5개, 빈 `portable.flag`, `README.txt`, `LICENSE.txt`).
+- ZIP 구조: `WinHotKey-1.2.0-win-x64.zip` → `WinHotKey/` (`WinHotKey.exe`, WPF 네이티브 DLL 5개, 빈 `portable.flag`, `README.txt`, `LICENSE.txt`).
 
 ---
 
@@ -664,20 +769,22 @@ flowchart LR
 
 ## 11. 테스트 계획
 
-### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit)
-| 대상 | 주요 케이스 |
-| :--- | :--- |
-| `HotkeyValidator` | PRD F-05 표 모든 행, 같은 키 재입력(`Unchanged`), 비활성 항목과 중복 |
-| `KeyCaptureMapper` | `Key.System`, `Key.ImeProcessed`, 수식 키 단독, `Win`/`한영`/`한자`/`Apps`/`PrintScreen` 무시 |
-| `KeyFormatter` | 수식 키 정렬, 숫자·문자·F키·NumPad·방향키·OEM 키, 확장 키 bit-24 폴백 |
-| `RecordingSession` | 모든 전이, `PendingConfirm` 중 `Deactivated`·타이머 무시, 타임아웃, 롤백, 모든 종료 경로에서 `Resume(Recording)` 호출 |
-| `GlobalHotkeyService` | 가짜 `INativeHotkeyApi`로 `MOD_NOREPEAT` 전달, `ApplyAll` 실패 목록, `SuspendReason` 중첩(`UserPause` + `Recording`) 시 해제 격리 |
-| `PathNormalizer` | 대소문자, 끝 `\`, 드라이브 루트, 환경 변수, 상대 경로 |
-| `DropClassifier` | 폴더 / 파일 / 폴더 `.lnk` / 파일 `.lnk` / 깨진 `.lnk` (임시 폴더 실제 생성) |
-| `ConfigSerializer` | Source-gen 왕복 동일성, 한글 비이스케이프, `[JsonExtensionData]` 보존, 모르는 `launchMode`·`type` 보존, 높은 `schemaVersion` → ReadOnly, `JsonNode` 마이그레이션 |
-| `ConfigService` 복구 | 본 파일 손상 → bak 복구, 둘 다 손상 → corrupt 보존 |
-| `AtomicFileWriter` | 정상 교체, 최초 생성, 공유 위반 5회 재시도(파일 잠금 테스트), `File.Replace` 실패 시 대체 경로 |
-| `StartupDecision` | §8.2 진리표 모든 행 + `StartupApproved` 짝/홀 바이트 판별 |
+### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit — 13개 파일, 총 174개 케이스)
+| 테스트 파일 / 대상 | 케이스 수 | 주요 검증 내용 |
+| :--- | :---: | :--- |
+| `HotkeyValidatorTests` (`HotkeyValidator`) | 43 | PRD F-05 표 모든 행, 같은 키 재입력(`Unchanged`), 비활성 항목과 중복 |
+| `ScreenClickTests` (`ClickTargetSpec`, `ScreenClickLaunchStrategy`, `ConfigImportPlanner`) | 23 | `click://` 파싱·왕복, `screen`/`activeWindow` 범위 판정, 가상 데스크톱 `[0, 65535]` 정규화, 수식 키 대기·전략 실행, `click` 가져오기/내보내기 |
+| `UrlFeatureTests` (`UrlNormalizer`, `DropClassifier`, `UrlLaunchStrategy`) | 20 | `http`/`https` 검증·정규화, 위험 스킴 차단, `.url` 파일 파싱 |
+| `InstalledAppsAndSearchTests` (`AppSearchMatcher`, `DropClassifier`) | 18 | 설치 앱 검색, 한글 초성 매칭(`ㄱㅅㄱ` 등), `.exe`/`.lnk` 분류 |
+| `KeyCaptureMapperAndFormatterTests` (`KeyCaptureMapper`, `KeyFormatter`) | 17 | `Key.System`, `Key.ImeProcessed`, 무시 키, 수식 키 정렬, 확장 키 bit-24 폴백 |
+| `LocalizationTests` (`Strings`) | 15 | 한국어/English 키 일치, 포맷 인자, 실시간 언어 전환·폴백 |
+| `V11FeaturesTests` (`ExplorerPathMatcher`, `WindowBoundsValidator`, `FocusOrOpenFolderStrategy`) | 10 | F-11 활성 탭 우선 탐색기 매칭·포커스, F-12 멀티 모니터 창 영역 안전 복귀 |
+| `RecordingSessionTests` (`RecordingSession`) | 7 | 모든 전이, `PendingConfirm` 중 `Deactivated`·타이머 무시, 롤백, `Resume(Recording)` 보장 |
+| `StartupDecisionTests` (`StartupDecision`) | 7 | §8.2 진리표 모든 행 + `StartupApproved` 짝/홀 바이트 판별 |
+| `ConfigSerializerAndServiceTests` (`ConfigSerializer`, `ConfigService`, `AtomicFileWriter`) | 5 | Source-gen 왕복, 한글 비이스케이프, `[JsonExtensionData]`, bak 복구/corrupt 보존, 공유 위반 재시도 |
+| `ConfigImportExportTests` (`ConfigImportPlanner`) | 3 | JSON 내보내기/가져오기 `Merge`·`Replace`, 중복/차단 단축키 필터링 |
+| `GlobalHotkeyServiceTests` (`GlobalHotkeyService`) | 3 | `MOD_NOREPEAT` 전달, `ApplyAll` 실패 목록, `SuspendReason` 중첩(`UserPause \| Recording \| Picking`) 격리 |
+| `PathNormalizerAndDropClassifierTests` (`PathNormalizer`, `DropClassifier`) | 3 | 대소문자, 끝 `\`, 드라이브 루트, 환경 변수, 폴더/파일/`.lnk` 드롭 |
 
 ### 11.2 수동 테스트 매트릭스
 | # | 시나리오 | 기대 결과 |
@@ -704,8 +811,12 @@ flowchart LR
 | T-20 | 항목 A를 오프라인 경로로 실행(멈춤) 중 항목 B 단축키 | B 폴더가 즉시 열림, 앞에 표시됨 |
 | T-21 | 읽기 전용 폴더에서 포터블 실행 | 단축키 동작, 편집 UI 비활성화, 배너 표시 |
 | T-22 | Google Drive 폴더 안에서 포터블 실행 후 설정 연속 변경 | 설정 파일 손상 없음, 동기화 안내 표시 |
+| T-23 | **(v1.2)** 멀티 모니터·이종 DPI(100%/150%)에서 `⌖` 피커로 좌표 지정 후 단축키 클릭 | 피커가 클릭을 흡수하고, 단축키 실행 시 지정 위치 1px 이내 정확히 클릭 |
+| T-24 | **(v1.2)** 브라우저 링크 위 좌표에 `Ctrl+Alt+1` 등록 후 키를 누른 채 클릭 실행 | `Ctrl+Click`(새 탭) 오동작 없이 일반 좌클릭으로 동작 (`WaitOrReleaseModifiers`) |
+| T-25 | **(v1.2)** 보조 모니터 좌표를 `screen` 모드로 등록 후 보조 모니터 분리 | `DisplaySettingsChanged`로 `화면 범위 밖` 표시, 실행 시 클릭 차단 및 트레이 알림 |
+| T-26 | **(v1.2)** `activeWindow` 모드 + 좌/더블/우클릭 + 커서 복귀 On/Off | 창 이동 후에도 창 상대 위치 클릭, 커서 복귀 On 시 원래 위치 복원, `Esc`/우클릭 피커 취소 정상 |
 
-> PRD의 DoD는 T-01~T-20을 필수로 지정한다. T-21, T-22는 Phase 3에서 추가 수행한다.
+> PRD의 v1.0 DoD는 T-01~T-20을 필수로 지정하며, v1.2 DoD는 T-23~T-26을 실기 검증 항목으로 지정한다. T-21, T-22는 Phase 3 추가 검증 항목이다.
 
 ---
 
@@ -727,4 +838,5 @@ flowchart LR
 | Rev | 날짜 | 주요 변경 |
 | :--- | :--- | :--- |
 | 1.0 | 2026-12-14 | 초안 작성 (PRD Rev 1.5 기반) |
-| **1.1** | 2026-12-14 | **양쪽 TRD 검토·통합**: ① `HWND_MESSAGE`가 `WM_DEVICECHANGE` 브로드캐스트를 받지 못하는 결함을 **숨김 최상위 창(`HiddenMessageWindow`)**으로 수정 ② `GlobalHotkeyService`에 **`SuspendReason` 플래그(`UserPause \| Recording`)** 도입 ③ `ShellExecuteLaunchStrategy`에 **격리 STA 워커 내부 디렉터리 검증 + 끝 `\` 보장 + 1.5s 지연 타이머 + 동시 상한(8)** 추가(오실행·OS 에러 팝업 차단) ④ `KeyFormatter`를 고정 테이블 + `MapVirtualKeyExW` + 확장 키 bit-24 폴백 하이브리드로 보강 ⑤ **Named Pipe 조기 시작 + 클라이언트 5회 재시도**로 중복 실행 경합 제거 ⑥ `--minimized` **`MainWindow` 지연 생성** 및 `SessionEnding` 종료 훅 명시 ⑦ `System.Text.Json` **Source Generation + 한글 비이스케이프 + `[JsonExtensionData]`** 결합 ⑧ Phase 0 스파이크에 `PublishSingleFile=true(IncludeNativeLibrariesForSelfExtract=false)` 후보 추가 |
+| 1.1 | 2026-12-14 | **양쪽 TRD 검토·통합**: ① `HWND_MESSAGE`가 `WM_DEVICECHANGE` 브로드캐스트를 받지 못하는 결함을 **숨김 최상위 창(`HiddenMessageWindow`)**으로 수정 ② `GlobalHotkeyService`에 **`SuspendReason` 플래그(`UserPause \| Recording`)** 도입 ③ `ShellExecuteLaunchStrategy`에 **격리 STA 워커 내부 디렉터리 검증 + 끝 `\` 보장 + 1.5s 지연 타이머 + 동시 상한(8)** 추가(오실행·OS 에러 팝업 차단) ④ `KeyFormatter`를 고정 테이블 + `MapVirtualKeyExW` + 확장 키 bit-24 폴백 하이브리드로 보강 ⑤ **Named Pipe 조기 시작 + 클라이언트 5회 재시도**로 중복 실행 경합 제거 ⑥ `--minimized` **`MainWindow` 지연 생성** 및 `SessionEnding` 종료 훅 명시 ⑦ `System.Text.Json` **Source Generation + 한글 비이스케이프 + `[JsonExtensionData]`** 결합 ⑧ Phase 0 스파이크에 `PublishSingleFile=true(IncludeNativeLibrariesForSelfExtract=false)` 후보 추가 |
+| **1.2** | 2026-12-14 | **v1.1~v1.2 구현 현행화**: ① 6종 실행 전략(`FocusOrOpenFolderStrategy`, `AppLaunchStrategy`, `FocusOrToggleAppStrategy`, `UrlLaunchStrategy`, `ScreenClickLaunchStrategy`) 및 `LaunchActionKind`/OSD 연동 반영 ② v1.2 솔루션 트리·`WinHotKey.csproj`(`1.2.0`)·`schemaVersion: 1` 확장 스키마(`language`, `windowBounds`, 4종 `type`, `ConfigImportPlanner`) 갱신 ③ `SuspendReason.Picking` 및 `PathHealthService`의 4종 상태 확인 + `DisplaySettingsChanged` 반영 ④ §8.5(v1.1 고도화 명세) 및 §8.6(v1.2 화면 클릭 엔진·모니터별 물리 좌표 피커·수식 키 간섭 방지) 신설 ⑤ 단위 테스트 현황(13개 파일, 174개 케이스) 및 v1.2 수동 테스트(`T-23`~`T-26`) 추가 |
