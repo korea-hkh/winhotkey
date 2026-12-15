@@ -28,6 +28,10 @@
                             <Setter Property="BorderBrush" Value="#D13438" />
                             <Setter Property="Background" Value="#1AD13438" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding IsOutsideMouseWarning}" Value="True">
+                            <Setter Property="BorderBrush" Value="#D13438" />
+                            <Setter Property="Background" Value="#24D13438" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding IsRecording}" Value="True">
                             <Setter Property="BorderBrush" Value="#0067C0" />
                             <Setter Property="Background" Value="#200067C0" />
@@ -118,6 +122,34 @@
                          Fill="#2D2D30"
                          VerticalAlignment="Center"
                          Margin="-1,0,0,0" />
+            </StackPanel>
+        </Popup>
+
+        <!-- v1.3: 녹화 중 창 바깥 마우스 측면 버튼 시도 안내 팝업 (버튼 위) -->
+        <Popup IsOpen="{Binding IsOutsideMouseWarning, Mode=OneWay}"
+               PlacementTarget="{Binding ElementName=PillBorder}"
+               Placement="Top"
+               VerticalOffset="-6"
+               AllowsTransparency="True"
+               StaysOpen="True">
+            <StackPanel HorizontalAlignment="Center">
+                <Border Background="#C42B1C"
+                        CornerRadius="6"
+                        Padding="10,6"
+                        BorderBrush="#66FFFFFF"
+                        BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.32" />
+                    </Border.Effect>
+                    <TextBlock Text="{Binding [Recorder.OutsideMouseWarning], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                               Foreground="White"
+                               FontSize="11.5"
+                               FontWeight="SemiBold" />
+                </Border>
+                <Polygon Points="0,0 10,0 5,6"
+                         Fill="#C42B1C"
+                         HorizontalAlignment="Center"
+                         Margin="0,-1,0,0" />
             </StackPanel>
         </Popup>
     </Grid>

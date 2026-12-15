@@ -4,6 +4,7 @@ using Xunit;
 
 namespace WinHotKey.Tests;
 
+[Collection("Localization")]
 public sealed class LocalizationTests
 {
     [Fact]

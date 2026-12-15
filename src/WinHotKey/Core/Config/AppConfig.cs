@@ -6,9 +6,11 @@ namespace WinHotKey.Core.Config;
 
 public sealed class AppConfig
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
+    public const string CurrentMinAppVersion = "1.3.0";
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+    public string? MinAppVersion { get; set; } = CurrentMinAppVersion;
     public AppSettings Settings { get; set; } = new();
     public List<HotkeyItemModel> Items { get; set; } = [];
 

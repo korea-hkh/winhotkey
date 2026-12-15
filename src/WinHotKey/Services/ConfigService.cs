@@ -10,6 +10,14 @@ public enum StorageMode
     Standard,
 }
 
+public enum ReadOnlyReasonKind
+{
+    None,
+    PortableNotWritable,
+    StandardNotWritable,
+    NewerSchema,
+}
+
 public sealed record ConfigLoadInfo(
     AppConfig Config,
     StorageMode Mode,
@@ -17,7 +25,11 @@ public sealed record ConfigLoadInfo(
     bool IsReadOnly,
     string? ReadOnlyReason,
     bool IsInCloudSyncFolder,
-    string? RecoveryNotice);
+    string? RecoveryNotice,
+    ReadOnlyReasonKind ReadOnlyKind = ReadOnlyReasonKind.None,
+    string? ReadOnlyDetail = null,
+    string? NewerSchemaMinAppVersion = null,
+    int? NewerSchemaVersion = null);
 
 public sealed class ConfigService : IDisposable
 {
@@ -80,24 +92,31 @@ public sealed class ConfigService : IDisposable
             IsReadOnly = true;
 
         // 3. 로드 및 손상 복구
-        var (config, newerSchema, recoveryNotice) = LoadOrRecover(ConfigPath);
+        var (config, newerSchema, detectedMinAppVersion, recoveryNotice) = LoadOrRecover(ConfigPath);
         var lang = Strings.ParseLanguageCode(config.Settings.Language);
         config.Settings.Language = Strings.ToCode(lang);
 
+        var readOnlyKind = ReadOnlyReasonKind.None;
+        string? readOnlyDetail = null;
+
         if (!writable)
         {
-            ReadOnlyReason = Mode == StorageMode.Portable
-                ? Strings.FormatFor(lang, "Config.ReadOnlyPortable", writeError ?? string.Empty)
-                : Strings.FormatFor(lang, "Config.ReadOnlyStandard", writeError ?? string.Empty);
+            readOnlyKind = Mode == StorageMode.Portable
+                ? ReadOnlyReasonKind.PortableNotWritable
+                : ReadOnlyReasonKind.StandardNotWritable;
+            readOnlyDetail = writeError ?? string.Empty;
+            ReadOnlyReason = FormatReadOnlyBannerText(readOnlyKind, readOnlyDetail, null, lang);
         }
 
         if (newerSchema)
         {
             IsReadOnly = true;
-            ReadOnlyReason = Strings.FormatFor(lang, "Config.ReadOnlyNewerSchema", config.SchemaVersion);
+            readOnlyKind = ReadOnlyReasonKind.NewerSchema;
+            readOnlyDetail = null;
+            ReadOnlyReason = FormatReadOnlyBannerText(readOnlyKind, null, detectedMinAppVersion, lang);
         }
 
-        _logger?.Info("config.loaded", $"mode={Mode} path=\"{ConfigPath}\" readonly={IsReadOnly} items={config.Items.Count}");
+        _logger?.Info("config.loaded", $"mode={Mode} path=\"{ConfigPath}\" readonly={IsReadOnly} kind={readOnlyKind} schema={config.SchemaVersion} items={config.Items.Count}");
 
         return new ConfigLoadInfo(
             Config: config,
@@ -106,7 +125,33 @@ public sealed class ConfigService : IDisposable
             IsReadOnly: IsReadOnly,
             ReadOnlyReason: ReadOnlyReason,
             IsInCloudSyncFolder: IsInCloudSyncFolder,
-            RecoveryNotice: recoveryNotice);
+            RecoveryNotice: recoveryNotice,
+            ReadOnlyKind: readOnlyKind,
+            ReadOnlyDetail: readOnlyDetail,
+            NewerSchemaMinAppVersion: detectedMinAppVersion,
+            NewerSchemaVersion: newerSchema ? config.SchemaVersion : null);
+    }
+
+    public static string FormatReadOnlyBannerText(
+        ReadOnlyReasonKind kind,
+        string? detail,
+        string? minAppVersion,
+        AppLanguage language)
+    {
+        return kind switch
+        {
+            ReadOnlyReasonKind.PortableNotWritable =>
+                Strings.Get("Banner.ReadOnlyPrefix", language) +
+                Strings.FormatFor(language, "Config.ReadOnlyPortable", detail ?? string.Empty),
+            ReadOnlyReasonKind.StandardNotWritable =>
+                Strings.Get("Banner.ReadOnlyPrefix", language) +
+                Strings.FormatFor(language, "Config.ReadOnlyStandard", detail ?? string.Empty),
+            ReadOnlyReasonKind.NewerSchema =>
+                !string.IsNullOrWhiteSpace(minAppVersion)
+                    ? Strings.FormatFor(language, "Config.ReadOnlyNewerSchemaWithVersion", minAppVersion)
+                    : Strings.Get("Config.ReadOnlyNewerSchemaGeneric", language),
+            _ => string.Empty,
+        };
     }
 
     public void RequestSave(AppConfig configSnapshot)
@@ -195,16 +240,16 @@ public sealed class ConfigService : IDisposable
         }
     }
 
-    private (AppConfig Config, bool IsNewerSchema, string? RecoveryNotice) LoadOrRecover(string configPath)
+    private (AppConfig Config, bool IsNewerSchema, string? MinAppVersion, string? RecoveryNotice) LoadOrRecover(string configPath)
     {
         if (!File.Exists(configPath))
-            return (new AppConfig(), false, null);
+            return (new AppConfig(), false, null, null);
 
         try
         {
             var json = File.ReadAllText(configPath);
             var parsed = ConfigSerializer.Deserialize(json, _migrations);
-            return (parsed.Config, parsed.IsNewerUnsupportedSchema, null);
+            return (parsed.Config, parsed.IsNewerUnsupportedSchema, parsed.DetectedMinAppVersion, null);
         }
         catch (Exception primaryEx)
         {
@@ -228,6 +273,7 @@ public sealed class ConfigService : IDisposable
                 return (
                     parsed.Config,
                     parsed.IsNewerUnsupportedSchema,
+                    parsed.DetectedMinAppVersion,
                     Strings.Get("Config.RecoveredBak", bakLang));
             }
             catch (Exception bakEx)
@@ -252,6 +298,7 @@ public sealed class ConfigService : IDisposable
         return (
             new AppConfig(),
             false,
+            null,
             Strings.Format("Config.CorruptReset", Path.GetFileName(corruptPath)));
     }
 

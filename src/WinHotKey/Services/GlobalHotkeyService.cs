@@ -19,10 +19,13 @@ public interface IGlobalHotkeyService : IDisposable
     bool IsSuspended { get; }
     event Action<Guid>? HotkeyPressed;
     event Action? VolumeDeviceChanged;
+    event Action<RecordedMouseButtonEvent>? RecordingMouseCaptured;
 
     IReadOnlyList<Guid> ApplyAll(IReadOnlyDictionary<Guid, KeyCombination> desired);
     void Suspend(SuspendReason reason);
     IReadOnlyList<Guid> Resume(SuspendReason reason);
+    void BeginRecordingMouseIntercept(nint targetWindowHwnd);
+    void EndRecordingMouseIntercept();
 }
 
 public sealed class GlobalHotkeyService : IGlobalHotkeyService
@@ -31,6 +34,7 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
     private const int MaxHotkeyId = 0xBFFF;
 
     private readonly INativeHotkeyApi _nativeApi;
+    private readonly INativeMouseHookApi? _mouseHookApi;
     private readonly LoggingService? _logger;
 
     private readonly Dictionary<int, Guid> _idToItem = new();
@@ -46,13 +50,36 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
 
     public event Action<Guid>? HotkeyPressed;
     public event Action? VolumeDeviceChanged;
+    public event Action<RecordedMouseButtonEvent>? RecordingMouseCaptured;
 
-    public GlobalHotkeyService(INativeHotkeyApi nativeApi, LoggingService? logger = null)
+    public GlobalHotkeyService(
+        INativeHotkeyApi nativeApi,
+        LoggingService? logger = null,
+        INativeMouseHookApi? mouseHookApi = null)
     {
         _nativeApi = nativeApi;
+        _mouseHookApi = mouseHookApi;
         _logger = logger;
         _nativeApi.HotkeyMessageReceived += OnNativeHotkeyReceived;
         _nativeApi.VolumeDeviceChanged += OnVolumeDeviceChanged;
+        _nativeApi.SystemResumedOrUnlocked += OnSystemResumedOrUnlocked;
+        if (_mouseHookApi is not null)
+        {
+            _mouseHookApi.MouseHotkeyTriggered += OnMouseHotkeyTriggered;
+            _mouseHookApi.RecordingMouseButtonCaptured += OnRecordingMouseButtonCaptured;
+        }
+    }
+
+    public void BeginRecordingMouseIntercept(nint targetWindowHwnd)
+    {
+        if (_disposed) return;
+        _mouseHookApi?.StartRecordingIntercept(targetWindowHwnd);
+    }
+
+    public void EndRecordingMouseIntercept()
+    {
+        if (_disposed) return;
+        _mouseHookApi?.StopRecordingIntercept();
     }
 
     public IReadOnlyList<Guid> ApplyAll(IReadOnlyDictionary<Guid, KeyCombination> desired)
@@ -99,11 +126,19 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
 
     private IReadOnlyList<Guid> ReapplyInternal()
     {
-        UnregisterAllInternal();
+        UnregisterKeyboardHotkeysInternal();
 
         var failed = new List<Guid>();
+        var mouseDesired = new Dictionary<Guid, KeyCombination>();
+
         foreach (var (itemId, combo) in _desired)
         {
+            if (combo.IsMouseButton)
+            {
+                mouseDesired[itemId] = combo;
+                continue;
+            }
+
             var id = AllocateNextId();
             var mods = ToNativeModifiers(combo.Modifiers) | NativeMethods.MOD_NOREPEAT;
             var vk = (uint)combo.VirtualKey;
@@ -121,10 +156,32 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
             }
         }
 
+        if (_mouseHookApi is not null)
+        {
+            var mouseOk = _mouseHookApi.SyncBindings(mouseDesired);
+            if (!mouseOk && mouseDesired.Count > 0)
+            {
+                foreach (var mouseItemId in mouseDesired.Keys)
+                    failed.Add(mouseItemId);
+                _logger?.Warn("mousehook.apply_failed", $"count={mouseDesired.Count}");
+            }
+        }
+        else if (mouseDesired.Count > 0)
+        {
+            foreach (var mouseItemId in mouseDesired.Keys)
+                failed.Add(mouseItemId);
+        }
+
         return failed;
     }
 
     private void UnregisterAllInternal()
+    {
+        UnregisterKeyboardHotkeysInternal();
+        _mouseHookApi?.Stop();
+    }
+
+    private void UnregisterKeyboardHotkeysInternal()
     {
         foreach (var id in _idToItem.Keys)
         {
@@ -167,6 +224,30 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
 
     private void OnVolumeDeviceChanged() => VolumeDeviceChanged?.Invoke();
 
+    private void OnSystemResumedOrUnlocked()
+    {
+        if (_disposed || IsSuspended)
+            return;
+
+        _mouseHookApi?.ReinstallIfActive();
+    }
+
+    private void OnMouseHotkeyTriggered(Guid itemId)
+    {
+        if (_disposed || IsSuspended)
+            return;
+
+        HotkeyPressed?.Invoke(itemId);
+    }
+
+    private void OnRecordingMouseButtonCaptured(RecordedMouseButtonEvent ev)
+    {
+        if (_disposed)
+            return;
+
+        RecordingMouseCaptured?.Invoke(ev);
+    }
+
     public static uint ToNativeModifiers(HotkeyModifier modifiers)
     {
         uint native = 0;
@@ -182,7 +263,14 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
         _disposed = true;
         _nativeApi.HotkeyMessageReceived -= OnNativeHotkeyReceived;
         _nativeApi.VolumeDeviceChanged -= OnVolumeDeviceChanged;
+        _nativeApi.SystemResumedOrUnlocked -= OnSystemResumedOrUnlocked;
+        if (_mouseHookApi is not null)
+        {
+            _mouseHookApi.MouseHotkeyTriggered -= OnMouseHotkeyTriggered;
+            _mouseHookApi.RecordingMouseButtonCaptured -= OnRecordingMouseButtonCaptured;
+        }
         UnregisterAllInternal();
+        _mouseHookApi?.Dispose();
         _nativeApi.Dispose();
     }
 }

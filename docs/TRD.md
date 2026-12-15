@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.2 (v1.0~v1.2 현행화)** |
-| 대상 제품 버전 | v1.0 (MVP) / v1.1 (고도화) / **v1.2 (화면 클릭 단축키)** |
-| 작성일 | 2026-12-14 |
-| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.7) |
+| 문서 버전 | **Rev 1.5 (PRD↔TRD 종합 정합성 보강 완료)** |
+| 대상 제품 버전 | **v1.0~v1.3 (구현 완료: 마우스 측면·휠 버튼 단축키 조합)** |
+| 작성일 | 2026-12-15 |
+| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.10) |
 
 > [!NOTE]
 > 이 문서는 PRD의 요구사항을 **어떻게** 구현할지 정의합니다. 요구사항 ID(F-xx)는 [PRD.md](./PRD.md)를 따릅니다. PRD와 이 문서가 충돌하면 **PRD가 우선**이며, 이 문서는 구현 중 실측 결과에 따라 갱신합니다.
@@ -17,7 +17,7 @@
 - **핫패스 비차단**: 단축키 수신 스레드(UI 스레드)에서는 파일 시스템·네트워크·셸 호출을 절대 하지 않는다.
 - **순수 로직 분리**: 유효성 검사, 키 캡처 매핑, 키 표시 포맷팅, 경로 정규화, 설정 직렬화, 자동 실행 판단, 드롭 분류, 녹화 상태 머신은 Win32·WPF에 의존하지 않는 순수 코드(`Core/`)로 작성해 단위 테스트한다.
 - **외부 의존성 최소화**: 런타임 NuGet 패키지는 `CommunityToolkit.Mvvm` 하나만 사용한다.
-- **실측 우선**: §12의 위험 항목(`R-1`~`R-7`)은 Phase 0 스파이크로 먼저 실측해 이 문서를 확정·갱신한다.
+- **실측 우선**: §12의 위험 항목(`R-1`~`R-10`)은 해당 Phase 스파이크로 먼저 실측해 이 문서를 확정·갱신한다.
 
 ---
 
@@ -29,7 +29,7 @@
 | UI | **WPF** + 내장 Fluent 테마 (`ThemeMode="System"`) | 실험적 API 경고 `WPF0001` 억제 |
 | MVVM | `CommunityToolkit.Mvvm` | 소스 생성기로 보일러플레이트 제거 |
 | 트레이 | `System.Windows.Forms.NotifyIcon` | `UseWindowsForms=true` |
-| 전역 단축키 | Win32 `RegisterHotKey` / `UnregisterHotKey` (P/Invoke) | `MOD_NOREPEAT` 필수 |
+| 전역 단축키 | Win32 `RegisterHotKey` / `UnregisterHotKey` (키보드, `MOD_NOREPEAT`) + **(v1.3)** 지연 활성화 전용 스레드 `WH_MOUSE_LL` (마우스 측면 버튼) | 마우스 항목 0개 시 훅 미설치(Zero-Overhead) |
 | 직렬화 | `System.Text.Json` + **Source Generation** (`AppJsonSerializerContext`) | 콜드 스타트·메모리 최적화 + `[JsonExtensionData]` 호환 |
 | 레지스트리 | `Microsoft.Win32.Registry` | HKCU만 사용 |
 | 테스트 | xUnit (`WinHotKey.Tests`) | |
@@ -52,7 +52,7 @@
     <AssemblyName>WinHotKey</AssemblyName>
     <RootNamespace>WinHotKey</RootNamespace>
     <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version> <!-- v1.2.0 출시 완료, v1.3 구현 시 갱신 -->
   </PropertyGroup>
   <ItemGroup>
     <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color, Brush 등) -->
@@ -105,26 +105,28 @@ flowchart TB
     subgraph UI ["UI 스레드 (WPF Dispatcher / Main STA)"]
         APP["App 구성 루트<br/>(Lazy MainWindow + Exit/SessionEnding)"]
         MW["MainWindow + ViewModels (지연 생성)"]
-        REC["HotkeyRecorderBox<br/>(RecordingSession 3상태 FSM)"]
+        REC["HotkeyRecorderBox<br/>(RecordingSession 4상태 FSM)"]
         PICK["ScreenPickerSession<br/>(모니터별 물리 좌표 오버레이)"]
         OSD["OsdFeedbackService<br/>(OsdOverlayWindow 650ms)"]
-        MSG["HiddenMessageWindow<br/>(숨김 최상위 창 — WM_HOTKEY / WM_DEVICECHANGE)"]
-        HK["GlobalHotkeyService<br/>(ApplyAll + SuspendReason 플래그)"]
+        MSG["HiddenMessageWindow<br/>(숨김 최상위 창 — WM_HOTKEY / WM_DEVICECHANGE / 절전·잠금)"]
+        HK["GlobalHotkeyService<br/>(키보드 + 마우스 통합 파사드 / ApplyAll + SuspendReason)"]
         TRAY["TrayIconService (NotifyIcon)"]
     end
 
     subgraph Core ["순수 로직 Core/ (단위 테스트 대상, WPF·Win32 비의존)"]
-        VAL["HotkeyValidator"]
+        VAL["HotkeyValidator (키보드 + 마우스 수식 키 필수)"]
         MAP["KeyCaptureMapper & KeyFormatter"]
+        MOUSE["MouseTriggerMatcher (v1.3 다운/업 쌍 소비)"]
         NORM["PathNormalizer & UrlNormalizer"]
         CLICK["ClickTargetSpec & ExplorerPathMatcher"]
-        SER["ConfigSerializer + ConfigImportPlanner"]
+        SER["ConfigSerializer (v1→v2) + ConfigImportPlanner"]
         SUP["StartupDecision & WindowBoundsValidator"]
         DROP["DropClassifier & AppSearchMatcher"]
         FSM["RecordingSession & Localization/Strings"]
     end
 
     subgraph BG ["백그라운드 / 격리 스레드"]
+        MHOOK["DedicatedMouseHookThread (v1.3)<br/>(지연 생성 전용 메시지 스레드 WH_MOUSE_LL)"]
         LAUNCH["LaunchCoordinator<br/>(6종 실행 전략 + 항목별 단일 비행 + 격리 STA 상한 8)"]
         PATH["PathHealthService<br/>(폴더·앱·URL·화면범위 상태 확인)"]
         APPS["InstalledAppsService<br/>(설치된 앱 캐싱)"]
@@ -134,6 +136,9 @@ flowchart TB
     end
 
     MSG -->|"WM_HOTKEY(id)"| HK
+    MHOOK -->|"MouseTriggerMatcher"| MOUSE
+    MHOOK -->|"HotkeyPressed(itemId)"| HK
+    HK -->|"SyncBindings / Stop"| MHOOK
     HK -->|"HotkeyPressed(itemId)"| LAUNCH
     LAUNCH -->|"성공(ActionKind)"| OSD
     LAUNCH -->|"실패/지연"| PATH
@@ -190,7 +195,8 @@ public interface IFolderLaunchStrategy
 ### 3.3 스레딩 모델 및 동기화 규칙
 | 스레드 | 담당 | 금지 사항 |
 | :--- | :--- | :--- |
-| **UI 스레드 (Main STA)** | WPF, `HiddenMessageWindow`, `RegisterHotKey`/`UnregisterHotKey`, 트레이, ViewModel | **파일 I/O, `Directory.Exists`, `Process.Start`, 블로킹 대기** |
+| **UI 스레드 (Main STA)** | WPF, `HiddenMessageWindow`, `RegisterHotKey`/`UnregisterHotKey`, 트레이, ViewModel | **파일 I/O, `Directory.Exists`, `Process.Start`, 블로킹 대기, `WH_MOUSE_LL` 직접 설치** |
+| **전용 마우스 훅 스레드** *(v1.3, 지연 생성 0~1개, Background)* | `SetWindowsHookExW(WH_MOUSE_LL)` + 경량 `GetMessage` 루프 + `MouseTriggerMatcher` 판정 | **무거운 연산·파일 I/O·동기 UI 호출 금지** (발동은 `Dispatcher.BeginInvoke`로 비동기 위임) |
 | **격리 실행 STA 스레드** *(항목당 최대 1개, 동시 상한 8, Background)* | 워커 내부 디렉터리 검증 + `ShellExecute` | WPF UI 객체 직접 수정 (결과는 `Dispatcher.BeginInvoke`로 전달) |
 | **경로 확인 스레드** *(정규화 경로당 최대 1개, Background)* | `Directory.Exists` (스레드 풀 고갈 방지) | UI 객체 직접 수정 |
 | **설정 writer** *(단일 직렬 `Task`)* | `AtomicFileWriter` 파일 기록 | UI 객체 접근 (UI 스레드에서 만든 `byte[]` 스냅샷만 소비) |
@@ -200,11 +206,11 @@ public interface IFolderLaunchStrategy
 > [!IMPORTANT]
 > **Win32 스레드 친화성 규칙**: `RegisterHotKey`와 `UnregisterHotKey`는 반드시 `HiddenMessageWindow`를 생성한 **UI STA 스레드**에서 호출해야 합니다. `GlobalHotkeyService` 진입부에서 `Dispatcher.CheckAccess()` 검증을 강제합니다.
 
-### 3.4 솔루션 구조 (v1.2 기준)
+### 3.4 솔루션 구조 (v1.2 현황 + v1.3 계획)
 ```text
 hotkey/
 ├── WinHotKey.sln
-├── README.txt / LICENSE.txt
+├── README.txt / LICENSE.txt / THIRD-PARTY-NOTICES.txt
 ├── installer/
 │   └── WinHotKey.iss                       # F-15 Inno Setup 6 사용자 단위 설치 스크립트
 ├── scripts/
@@ -212,8 +218,7 @@ hotkey/
 ├── docs/
 │   ├── PRD.md
 │   ├── TRD.md
-│   ├── perf-v1.0.md
-│   └── assets/
+│   └── perf-v1.0.md
 ├── src/WinHotKey/
 │   ├── WinHotKey.csproj
 │   ├── app.manifest
@@ -221,10 +226,11 @@ hotkey/
 │   ├── Assets/                             # app.ico, tray.ico, tray-paused.ico
 │   ├── Core/                               # 순수 로직 — WPF/Win32 참조 금지
 │   │   ├── StatusEnums.cs                  # HotkeyStatus, PathStatus, LaunchMode, LaunchActionKind
-│   │   ├── KeyCombination.cs
-│   │   ├── KeyCaptureMapper.cs
-│   │   ├── KeyFormatter.cs
-│   │   ├── HotkeyValidator.cs
+│   │   ├── KeyCombination.cs               # + (v1.3) VkXButton1/2, IsMouseSideButton
+│   │   ├── KeyCaptureMapper.cs             # + (v1.3) MapMouseXButton
+│   │   ├── KeyFormatter.cs                 # + (v1.3) 비개발자 친화 마우스 뒤로/앞으로 표기
+│   │   ├── HotkeyValidator.cs              # + (v1.3) 마우스 측면 버튼 수식 키 필수 규칙
+│   │   ├── MouseTriggerMatcher.cs          # (v1.3) 다운/업 쌍 소비·Win 차단·가상 입력 필터·디바운스
 │   │   ├── PathNormalizer.cs
 │   │   ├── UrlNormalizer.cs                # http/https 검증, .url 파싱
 │   │   ├── ClickTargetSpec.cs              # F-16 click:// 스펙, 범위 판정, 가상 데스크톱 정규화
@@ -237,18 +243,21 @@ hotkey/
 │   │   ├── Localization/
 │   │   │   └── Strings.cs                  # 한국어/English 실시간 리소스 전환
 │   │   └── Config/
-│   │       ├── AppConfig.cs                # schemaVersion=1, 4종 type, WindowBounds, Language
+│   │       ├── AppConfig.cs                # (v1.3) schemaVersion=2, minAppVersion, 4종 type
 │   │       ├── ConfigSerializer.cs         # AppJsonSerializerContext + 마이그레이션 파이프라인
+│   │       ├── SchemaV1ToV2Migration.cs    # (v1.3) v1 → v2 무손실 자동 마이그레이션
 │   │       └── ConfigImportPlanner.cs      # JSON 내보내기/가져오기(병합·덮어쓰기) 보안 검증
 │   ├── Native/
 │   │   ├── NativeMethods.cs                # RegisterHotKey, 키보드, IShellLinkW 등 P/Invoke
 │   │   ├── INativeHotkeyApi.cs             # 단위 테스트용 추상화
-│   │   ├── HiddenMessageWindow.cs          # 숨김 최상위 메시지 창
+│   │   ├── INativeMouseHookApi.cs          # (v1.3) 마우스 훅 단위 테스트용 추상화
+│   │   ├── HiddenMessageWindow.cs          # 숨김 최상위 메시지 창 (+ 절전/잠금 복귀 알림)
+│   │   ├── DedicatedMouseHookThread.cs     # (v1.3) 전용 경량 스레드 WH_MOUSE_LL + Alt 마스킹
 │   │   ├── ExplorerInterop.cs              # F-11 IShellWindows / 포그라운드 창 Win32
 │   │   ├── MonitorInterop.cs               # F-12 모니터 WorkArea DIP 조회
-│   │   └── ScreenClickInterop.cs           # F-16 SendInput 클릭, 수식 키 해제, 가상 데스크톱/창 조회
+│   │   └── ScreenClickInterop.cs           # F-16 SendInput 클릭, 수식 키/마우스 버튼 해제 대기
 │   ├── Services/
-│   │   ├── GlobalHotkeyService.cs          # ApplyAll + SuspendReason(UserPause|Recording|Picking)
+│   │   ├── GlobalHotkeyService.cs          # 키보드 + 마우스 통합 ApplyAll + SuspendReason
 │   │   ├── LaunchCoordinator.cs
 │   │   ├── ShellExecuteLaunchStrategy.cs
 │   │   ├── FocusOrOpenFolderStrategy.cs    # F-11 폴더 포커스 + F-14 FocusOrToggleAppStrategy
@@ -270,13 +279,13 @@ hotkey/
 │   │   ├── MainViewModel.cs
 │   │   └── HotkeyItemViewModel.cs
 │   └── Views/
-│       ├── MainWindow.xaml(.cs)
+│       ├── MainWindow.xaml(.cs)            # + (v1.3) 녹화 중 창 마우스 캡처 및 외부 시도 감지
 │       ├── EditItemDialog.xaml(.cs)        # 폴더·앱·URL 편집/URL 추가 창
 │       ├── EditClickItemDialog.xaml(.cs)   # F-16 클릭 항목 편집 창
 │       ├── OsdOverlayWindow.xaml(.cs)      # F-13 상단 OSD 배너
 │       ├── ScreenPickerOverlayWindow.xaml(.cs) # F-16 모니터별 십자선 피커 오버레이
-│       └── Controls/HotkeyRecorderBox.xaml(.cs)
-└── tests/WinHotKey.Tests/                  # 13개 테스트 파일, 총 174개 테스트 케이스
+│       └── Controls/HotkeyRecorderBox.xaml(.cs) # + (v1.3) 창 바깥 시도 시 붉은 강조 + 상단 팝업
+└── tests/WinHotKey.Tests/                  # 현재 13개(174케이스) + (v1.3) MouseTrigger/SchemaMigration 테스트
 ```
 
 ### 3.5 시작 및 종료 순서
@@ -294,7 +303,7 @@ hotkey/
 
 **종료 순서 (`Application.Exit` 및 `Application.SessionEnding` 공통)**:
 1. `ConfigService.FlushSync(timeoutMs: 3000)` (`dirty` 상태면 동기 저장 시도)
-2. `GlobalHotkeyService.Dispose()` (모든 `UnregisterHotKey` + `HiddenMessageWindow.Dispose()`)
+2. `GlobalHotkeyService.Dispose()` (모든 `UnregisterHotKey` + **(v1.3)** `DedicatedMouseHookThread.Dispose()` [`UnhookWindowsHookEx` + `PostThreadMessage(WM_QUIT)` + 최대 500ms 스레드 Join] + `HiddenMessageWindow.Dispose()` [`WTSUnRegisterSessionNotification` 쌍 해제 포함])
 3. `SingleInstanceService.Dispose()` (Pipe 서버 중지 + Mutex 해제)
 4. `TrayIconService.Dispose()` (`NotifyIcon.Visible = false` → `Dispose()`, 유령 아이콘 방지)
 5. `LoggingService.Dispose()` (큐 잔여 로그 플러시)
@@ -311,6 +320,8 @@ hotkey/
 - 처리 메시지:
   - `WM_HOTKEY (0x0312)` → `HotkeyTriggered(int hotkeyId)`
   - `WM_DEVICECHANGE (0x0219)` → `DeviceChanged` (드라이브 연결/해제 감지)
+  - **(v1.3)** `WM_POWERBROADCAST (0x0218)` (`PBT_APMRESUMEAUTOMATIC` / `PBT_APMRESUMESUSPEND`) → `PowerResumed` (`WH_MOUSE_LL` 자가 재설치 트리거)
+  - **(v1.3)** `WM_WTSSESSION_CHANGE (0x02B1)` (`WTS_SESSION_UNLOCK`) → `SessionUnlocked` (`WTSRegisterSessionNotification` best-effort 등록 + `Dispose()` 시 `WTSUnRegisterSessionNotification` 쌍 해제)
 
 ### 4.2 Win32 등록 명세
 ```csharp
@@ -351,6 +362,7 @@ internal static class NativeMethods
 - 단축키 ID는 `1..0xBFFF` 범위에서 순차 할당하고 `id ↔ itemId` 양방향 사전으로 관리한다.
 - 실패 시 `Marshal.GetLastPInvokeError()`를 로그(`hotkey.register_failed`)에 남긴다.
 - **보조 디바운스**: 같은 항목의 `WM_HOTKEY`가 200ms 이내에 재수신되면 무시한다 (`Stopwatch.GetTimestamp()` 기준).
+- *(참고: v1.3 마우스 훅·세션 알림 전용 P/Invoke — `SetWindowsHookExW`, `UnhookWindowsHookEx`, `CallNextHookEx`, `GetAsyncKeyState`, `PostThreadMessageW`, `PeekMessageW`, `GetCurrentThreadId`, `SendInput`, `WTSRegisterSessionNotification`, `WTSUnRegisterSessionNotification` — 는 각각 `Native/DedicatedMouseHookThread.cs`, `Native/HiddenMessageWindow.cs`, `Native/ScreenClickInterop.cs`에 기능별로 분리 배치한다.)*
 
 ### 4.3 집합 기반 재적용(`ApplyAll`) + 중첩 일시 해제(`SuspendReason`)
 등록 상태는 부분 수정 로직을 흩뿌리지 않고 항상 **"원하는 활성 집합 전체를 재적용(`ApplyAll`)"**한다. 동시에 트레이 `일시 중지`와 레코더 `녹화 중`이 겹칠 때 상태가 꼬이지 않도록 **`SuspendReason` 플래그**로 중첩 일시 해제를 관리한다.
@@ -387,7 +399,58 @@ public interface IGlobalHotkeyService : IDisposable
 | 체크박스·삭제·재시도 | 모델 변경 후 `ApplyAll(활성 항목 전체)` 호출 (항목 수 수십 개 이하라 비용 무시 가능) |
 
 ### 4.4 잠금·절전·RDP
-- `RegisterHotKey` 등록은 세션 잠금·절전·RDP 재연결 후에도 유지되므로 기본 재등록 로직은 두지 않고 `T-07`로 검증한다. 문제가 실측되면 이미 숨김 최상위 창인 `HiddenMessageWindow`에서 `WM_WTSSESSION_CHANGE`/`WM_POWERBROADCAST`를 받아 `ApplyAll`을 재호출한다.
+- `RegisterHotKey` 등록은 세션 잠금·절전·RDP 재연결 후에도 유지되므로 기본 재등록은 두지 않고 `T-07`로 검증한다.
+- 단, **v1.3 `WH_MOUSE_LL` 마우스 훅**은 OS 정책·절전 복귀·세션 잠금 해제 시 조용히 해제될 수 있으므로, `HiddenMessageWindow`에서 `WM_POWERBROADCAST`(`PBT_APMRESUMEAUTOMATIC`/`PBT_APMRESUMESUSPEND`) 및 `WTSRegisterSessionNotification`(`WTS_SESSION_UNLOCK`)을 수신해 활성 마우스 항목이 존재할 때 `DedicatedMouseHookThread.ReinstallIfActive()`로 훅을 자가 복구한다.
+- `WTSRegisterSessionNotification` 등록은 `try/catch` best-effort로 호출해 원격·제한 세션에서 실패해도 앱 기동에 영향을 주지 않으며, `HiddenMessageWindow.Dispose()`에서 반드시 **`WTSUnRegisterSessionNotification(hwnd)`**를 쌍으로 호출해 핸들 누수를 방지한다.
+
+### 4.5 v1.3 마우스 측면 버튼 전역 훅 엔진 (F-17)
+키보드 단축키(`RegisterHotKey`)와 마우스 측면 버튼(`WH_MOUSE_LL`)은 모두 `GlobalHotkeyService` 단일 파사드 아래에서 관리한다. `ApplyAll(desired)`는 `KeyCombination.IsMouseSideButton` (`VirtualKey is 0x05 or 0x06`) 기준으로 집합을 분리한다.
+
+#### 1) 지연 활성화 · 전용 경량 메시지 스레드 (`DedicatedMouseHookThread` : `INativeMouseHookApi`)
+```csharp
+public interface INativeMouseHookApi : IDisposable
+{
+    event Action<Guid>? MouseHotkeyTriggered; // 반드시 UI Dispatcher 스레드에서 발화
+    bool SyncBindings(IReadOnlyDictionary<Guid, KeyCombination> mouseBindings); // 빈 사전이면 즉시 Stop()
+    void Stop();
+    void ReinstallIfActive();
+}
+```
+- **Zero-Overhead 지연 생성**: `mouseBindings.Count == 0`이거나 `GlobalHotkeyService.IsSuspended`(`UserPause | Recording | Picking`) 상태에서는 `Stop()`으로 `UnhookWindowsHookEx` + `PostThreadMessage(WM_QUIT)`을 호출해 훅과 스레드를 완전히 정리한다.
+- **결정론적 시작·종료 동기화 (`PostThreadMessage` 레이스 차단)**:
+  - 스레드 진입 직후 `PeekMessageW(..., PM_NOREMOVE)`로 Win32 메시지 큐를 선행 생성하고 `GetCurrentThreadId()`를 기록한 뒤 `SetWindowsHookExW`를 호출한다.
+  - 설치 완료(성공/실패 `bool` + `nativeThreadId`)를 `ManualResetEventSlim`으로 호출 스레드에 신호해야 `SyncBindings()`가 정확한 성공 여부를 반환하고, 직후 `Stop()`이 호출돼도 `PostThreadMessageW(nativeThreadId, WM_QUIT, ...)` 실패로 인한 좀비 스레드가 발생하지 않는다.
+- **단일 파일 `hMod` & GC 수명 안전**:
+  - `PublishSingleFile=true` 환경에서 `Marshal.GetHINSTANCE` 실패를 피하기 위해 `SetWindowsHookExW(WH_MOUSE_LL = 14, _hookProc, nint.Zero, 0)`을 사용한다.
+  - `LowLevelMouseProc` 델리게이트는 인스턴스 필드(`_hookProc`)에 강한 참조로 고정하고, 스레드 루프 종료 후 `UnhookWindowsHookEx` 완료 시점까지 `GC.KeepAlive(_hookProc)`으로 `CallbackOnCollectedDelegate` 크래시를 원천 차단한다.
+- **UI 스레드 격리 및 스레드 경계 계약**:
+  - `WH_MOUSE_LL`은 전용 백그라운드 스레드(`WinHotKey-MouseHook`)에서 동작하므로 메인 창에 `OpenFileDialog`/`MessageBox`가 열려도 커서 끊김과 `LowLevelHooksTimeout` 강제 해제가 발생하지 않는다.
+  - 매칭된 항목의 발동 이벤트(`MouseHotkeyTriggered`)는 반드시 **`Dispatcher.BeginInvoke`로 UI 스레드에 마샬링한 뒤 발화**해 `MainViewModel.HandleHotkeyTriggered`의 WPF `ObservableCollection` 스레드 안전성을 보장한다.
+  - `SyncBindings` · `Stop` · `ReinstallIfActive` 호출 시 반드시 `MouseTriggerMatcher.ResetTransientState()`를 호출해 훅 재시작·일시 중지 직후 `swallowedDown` 플래그가 고착되는 현상을 방지한다.
+- **훅 설치 실패 처리**: `SetWindowsHookExW` 실패(`nint.Zero`) 시 로그(`mousehook.install_failed`)를 남기고 `SyncBindings`가 `false`를 반환 → `GlobalHotkeyService`는 해당 마우스 항목 ID들을 `failed` 목록에 포함해 UI에서 `충돌/오류 + 재시도`로 표시한다.
+
+#### 2) 순수 매칭 상태 머신 (`Core/MouseTriggerMatcher.cs`)
+```text
+훅 콜백 진입(nCode >= 0):
+  1. msg != WM_XBUTTONDOWN(0x020B) && msg != WM_XBUTTONUP(0x020C) → 즉시 CallNextHookEx 반환 (1000Hz 이동 무지연)
+  2. (flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) != 0     → 즉시 통과 (F-16 SendInput 자기 재귀 차단)
+  3. HIWORD(mouseData) 추출: XBUTTON1(1) → VK 0x05, XBUTTON2(2) → VK 0x06, 그 외 → 통과
+  4. WM_XBUTTONUP:
+     - swallowedDown[vk] == true이면 swallowedDown[vk] = false로 초기화하고
+       현재 수식 키 상태와 무관하게 즉시 (nint)1 반환 (수식 키 선해제 시 브라우저 뒤로가기 누수 0%)
+     - 아니면 통과
+  5. WM_XBUTTONDOWN:
+     - LWin / RWin 중 하나라도 눌림 → 즉시 통과 (Win 키 혼입 오발동 차단)
+     - Ctrl / Alt / Shift 상태 조회 → Modifiers == None이면 즉시 통과 (단독 입력 차단)
+     - 등록된 mouseBindings에서 (Modifiers, vk) 일치 항목 검색:
+       - 불일치 → 통과
+       - 일치:
+         a) swallowedDown[vk] = true
+         b) Alt 포함 조합이면 훅 스레드에서 동기적으로 메뉴 마스킹 키(INPUT_KEYBOARD, VK 0xE8 다운/업, Q-6 실측 확정)를 즉시 1회 SendInput 주입 (~0.05ms, 키보드 입력이라 마우스 훅 재진입 없음 — Alt 키업보다 반드시 선행 도착 보장)
+         c) 훅 스레드 단독 소유 디바운스(200ms) 통과 시 Dispatcher.BeginInvoke로 MouseHotkeyTriggered(itemId) 비동기 전달
+         d) (nint)1 반환 (다운 이벤트 흡수)
+```
+- **스레드 안전성**: 바인딩 사본은 불변 스냅샷(`volatile IReadOnlyDictionary<(HotkeyModifier, int), Guid>`)으로 교체하고, 200ms 디바운스 타임스탬프와 `swallowedDown` 상태는 훅 스레드 전용 `MouseTriggerMatcher`가 단독 소유해 락 경합과 UI 스레드 딕셔너리 동시 접근을 원천 제거한다.
 
 ---
 
@@ -409,11 +472,28 @@ Key key = e.Key switch
 - `LWin`, `RWin`, `HangulMode`(VK `0x15`), `HanjaMode`(VK `0x19`), `Apps`, `PrintScreen`, `Pause`, `CapsLock`, `NumLock`, `ScrollLock`, `DeadCharProcessed`는 무시한다.
 - 수식 키는 `Keyboard.Modifiers`에서 `Control`, `Alt`, `Shift`만 추출한다 (`Windows` 무시).
 - 가상 키 코드는 `KeyInterop.VirtualKeyFromKey(key)`로 변환한다.
-- 변환 로직은 `Core/KeyCaptureMapper.cs`(순수 함수: `(Key, ModifierKeys) → CaptureAction`)로 분리해 단위 테스트한다.
+- 변환 로직은 `Core/KeyCaptureMapper.cs`(순수 함수: `(Key, ModifierKeys) → CaptureAction`, v1.3: `MapMouseXButton(vk, ctrl, alt, shift, win)`)로 분리해 단위 테스트한다.
+
+#### 5.1.1 v1.3 마우스 측면·휠 버튼 녹화 및 창 외부 시도 안내 (`DedicatedMouseHookThread` 녹화 가로채기 + `HotkeyRecorderBox`)
+- **Win32 `SetCapture` 제약 우회**: Win32 규격상 `Mouse.Capture`(`SetCapture`)는 마우스 버튼이 이미 눌려 있지 않으면 **다른 프로세스 창(바탕화면·Chrome 등) 위의 클릭을 수신하지 못한다.** 따라서 녹화 진입(`IsRecording == true`) 시 `GlobalHotkeyService.Suspend(SuspendReason.Recording)`으로 일반 단축키 발동을 끈 뒤, `DedicatedMouseHookThread.StartRecordingIntercept(mainWindowHwnd)`로 **녹화 전용 `WH_MOUSE_LL` 가로채기 모드**를 활성화한다.
+- **녹화 가로채기 모드 처리 규칙 (`WM_MBUTTONDOWN/UP`, `WM_XBUTTONDOWN/UP`)**:
+  - **`Down` 이벤트**: `MSLLHOOKSTRUCT.pt`(물리 픽셀)와 `GetWindowRect(mainWindowHwnd)`를 직접 비교해 `IsInsideTargetWindow`를 판정하고 `(vk, ctrl, alt, shift, win, isInside)`를 스냅샷한 뒤 `(nint)1` 반환(창 내부/외부 무관 아래 앱 누수 0%; 창 내부 `Alt` 조합 시 `VK 0xE8` 메뉴 마스킹 동시 주입).
+  - **`Up` 이벤트**: 스냅샷이 있는 버튼의 `Up`도 `(nint)1`로 완전히 흡수한 직후 `Dispatcher.BeginInvoke`로 UI 스레드(`RecordingMouseButtonCaptured`)에 전달한다.
+    - `IsInsideTargetWindow == true` → `KeyCaptureMapper.MapMouseButton` → `MainViewModel.HandleActiveRecorderCapture`로 검증·저장(단독 입력 차단·중복 시 녹화 가로채기 유지).
+    - `IsInsideTargetWindow == false` *(단독 클릭 포함)* → 녹화 취소(기존 단축키 유지) + `HotkeyItemViewModel.ShowOutsideMouseWarning()` 호출.
+- **일반 좌/우클릭**: `WH_MOUSE_LL`은 좌/우클릭을 그대로 통과시키며, 창 내부에서는 `MainWindow.PreviewMouseDown`이 녹화 중인 `HotkeyRecorderBox` 내부 좌클릭만 유지하고 창 내부 타 영역 클릭은 첫 클릭 소비 후 조용히 취소한다. 창 바깥 좌/우클릭은 `Deactivated`로 자연 취소된다.
+- **외부 시도 경고 UI (`IsOutsideMouseWarning` — `IsConflict`와 분리)**:
+  - `IsConflict`와 분리해 `⚠` 아이콘·`재시도` 버튼이 잘못 노출되지 않도록 하며, `IsOutsideMouseWarning == true`일 때 `HotkeyRecorderBox` 테두리·배경만 붉게 강조하고 **버튼 위(`Placement="Top"`, `VerticalOffset="-6"`) 팝업**으로 `"마우스 버튼은 WinHotKey 창 내부에서 입력해 주세요"`(영문: `"Please press mouse buttons inside the WinHotKey window"`) 안내를 3초(`DispatcherTimer`) 동안 표시한다.
+- **모든 이탈 경로 정리 보장**: `Esc`, 15초 타임아웃, `PendingConfirm` 경고 모달 진입 직전, 커밋, `Idle`, `Deactivated`, `Closing` 등 모든 이탈 경로에서 반드시 `EndRecordingMouseIntercept()`를 호출한다(활성 마우스 바인딩이 0개이면 스레드까지 즉시 종료).
 
 ### 5.2 런타임 표시 문자열 (`KeyFormatter`)
 저장하지 않고 `KeyCombination`에서 런타임에 생성한다.
-- 수식 키 순서 고정: `Ctrl` → `Alt` → `Shift` (예: `Ctrl + Alt + 1`).
+- 수식 키 순서 고정: `Ctrl` → `Alt` → `Shift` (예: `Ctrl + Alt + 1`, `Ctrl + 마우스 뒤로`).
+- **v1.3 마우스 측면·휠 버튼 비개발자 친화 표기 (다국어 연동)**:
+  - `VK_MBUTTON (0x04)` → `Strings.Get("Key.MouseMiddle")` (한국어: `"마우스 휠 클릭"`, 영어: `"Mouse Middle"`)
+  - `VK_XBUTTON1 (0x05)` → `Strings.Get("Key.MouseBack")` (한국어: `"마우스 뒤로"`, 영어: `"Mouse Back"`)
+  - `VK_XBUTTON2 (0x06)` → `Strings.Get("Key.MouseForward")` (한국어: `"마우스 앞으로"`, 영어: `"Mouse Forward"`)
+  - 언어 전환 시 `HotkeyItemViewModel.RefreshLocalization()`이 `ShortcutDisplayText`를 자동 갱신한다.
 - **하이브리드 키 이름 매핑** (`GetKeyNameText`의 확장 키 bit-24 누락 및 OS 언어별 과장된 길이 문제 회피):
   1. **명시적 고정 테이블** (언어 무관·간결):
      - `0x30..0x39` → `"0".."9"`, `0x41..0x5A` → `"A".."Z"`, `0x70..0x7B` → `"F1".."F12"`, `0x60..0x69` → `"Num 0".."Num 9"`
@@ -421,29 +501,33 @@ Key key = e.Key switch
   2. **OEM 기호 키 폴백**: `MapVirtualKeyExW(vk, 2 /* MAPVK_VK_TO_CHAR */, GetKeyboardLayout(0))`로 현재 키보드 배열의 문자를 추출(`char.ToUpperInvariant`).
   3. **최종 폴백**: `MapVirtualKeyExW(vk, 0 /* MAPVK_VK_TO_VSC */, hkl)` 후 확장 키 여부를 반영해 `lParam = (sc << 16) | (isExtended ? 0x01000000 : 0)`으로 `GetKeyNameTextW` 호출, 실패 시 `VK_0x{vk:X2}`.
 
-### 5.3 녹화 상태 머신 (`RecordingSession` — 순수 로직)
+### 5.3 녹화 상태 머신 (`RecordingSession` — 순수 로직 4상태 FSM)
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Recording: 단축키 칸 클릭 [Suspend(Recording), 15s Timer Start]
-    Recording --> Idle: Esc · 창 비활성화 · 15s 타임아웃 [취소, Resume(Recording)]
-    Recording --> Idle: 같은 항목의 같은 키 [변화 없음, Resume(Recording)]
-    Recording --> Recording: 차단 · 내부 중복 [안내 표시, 15s Timer Reset]
-    Recording --> PendingConfirm: 경고 대상 조합 [15s Timer Pause, Deactivated 무시]
-    Recording --> Committing: 유효 조합 또는 단독 Backspace/Delete(해제)
+    Idle --> Recording: 단축키 칸 클릭 [Suspend(Recording), Mouse.Capture, 15s Timer Start]
+    Recording --> Idle: Esc · 창 비활성화 · 창 밖 일반 클릭 · 15s 타임아웃 [취소, ReleaseCapture, Resume(Recording)]
+    Recording --> Idle: (v1.3) 창 바깥 XButton Up 흡수 완료 [취소, ReleaseCapture, ShowOutsideMouseWarning, Resume(Recording)]
+    Recording --> Idle: 같은 항목의 같은 키/마우스 조합 [변화 없음, ReleaseCapture, Resume(Recording)]
+    Recording --> Recording: 차단(단독 XButton 포함) · 내부 중복 [안내 표시, Capture 유지/재획득, 15s Timer Reset]
+    Recording --> PendingConfirm: 경고 대상 조합 [ReleaseCapture, 15s Timer Pause, Deactivated 무시]
+    Recording --> Committing: 유효 조합(창 내부 XButton은 Up 시 전달) 또는 단독 Backspace/Delete(해제)
     PendingConfirm --> Committing: 사용자 '계속' 선택
     PendingConfirm --> Idle: 사용자 '취소' 선택 [기존 키 유지, Resume(Recording)]
-    Committing --> Idle: ApplyAll + Resume(Recording) 완료
+    Committing --> Idle: ReleaseCapture + ApplyAll + Resume(Recording) 완료
 ```
-- **`Idle`로 돌아가는 모든 전이에서 `Resume(Recording)`을 호출**해 어떤 경로로 녹화가 끝나든(`Esc`, 타임아웃, 포커스 이탈, 확인 취소, 등록 완료) 전역 단축키 복구를 구조적으로 보장한다 (`UserPause` 상태는 §4.3 플래그로 보존).
+- **`Idle`로 돌아가는 모든 전이에서 `Resume(Recording)`과 `ReleaseMouseCapture()`를 호출**해 어떤 경로로 녹화가 끝나든(`Esc`, 타임아웃, 포커스 이탈, 외부 마우스 시도, 확인 취소, 등록 완료) 전역 단축키 복구와 마우스 캡처 해제를 구조적으로 보장한다 (`UserPause` 상태는 §4.3 플래그로 보존).
 - **창 비활성화(`Deactivated`)와 15초 타임아웃은 `Recording` 상태에서만 유효**하다. `PendingConfirm`에서 경고 확인 모달이 떠서 메인 창이 비활성화되는 것은 무시한다.
 - **`Committing` (롤백 포함)**:
-  1. 편집 중 항목의 키를 후보 키로 반영한 `desired`를 준비하고 `Resume(Recording)` + `ApplyAll(desired)` 수행 (`UserPause` 중이면 OS 등록 테스트용 일시 확인 없이 모델 반영, 또는 `UserPause` 중에도 `RegisterHotKey` 유효성만 검증할지 여부: **v1.0에서는 `UserPause` 중 편집 시 내부 유효성·중복만 검사하고 OS 점유 여부는 `재개` 시 확인**하여 단순화).
-  2. 활성 상태에서 실패 목록에 편집 중 항목이 포함되면 → **이전 키로 되돌린 `desired`로 즉시 `ApplyAll` 재호출(Rollback)** + "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다" 안내. (롤백조차 타 앱 선점으로 실패하면 해당 항목을 `HotkeyStatus.Conflict`로 표시.)
+  1. 편집 중 항목의 키를 후보 키로 반영한 `desired`를 준비하고 `ApplyAll(desired)` + `Resume(Recording)` 수행 (`UserPause` 중 편집 시에는 내부 유효성·중복만 검사하고 OS 등록 여부는 `재개` 시 확인하여 단순화).
+  2. 활성 상태에서 실패 목록에 편집 중 항목이 포함되면 → **이전 키로 되돌린 `desired`로 즉시 `ApplyAll` 재호출(Rollback)** 후 후보 타입에 따라 오류 안내를 분기한다:
+     - **키보드 단축키 (`!IsMouseSideButton`)**: `"Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다"`
+     - **(v1.3) 마우스 측면 버튼 (`IsMouseSideButton`)**: `"마우스 측면 버튼 감지를 시작하지 못했습니다. 보안 프로그램이나 권한 상태를 확인해 주세요."`
+     - *(롤백조차 타 앱 선점·훅 설치 실패로 실패하면 해당 항목을 `HotkeyStatus.Conflict`로 표시.)*
   3. 편집 대상 외 다른 항목만 실패했다면 해당 항목들만 `Conflict`로 표시.
   4. 성공 시 `ConfigService.RequestSave()` 호출.
 
-### 5.4 `HotkeyValidator` (PRD F-05 1:1 매핑)
+### 5.4 `HotkeyValidator` (PRD F-05 · F-17 1:1 매핑)
 ```csharp
 public ValidationResult Validate(
     KeyCombination candidate,
@@ -453,23 +537,27 @@ public ValidationResult Validate(
 ```
 검사 순서:
 1. 같은 항목의 현재 키와 동일 → `Unchanged`
-2. 수식 키 없음 + (`F1`~`F12` 아님) → `Blocked`
-3. 수식 키가 `Shift` 단독 + 문자·숫자·기호(`OEM_*`, `Space`, `Enter`) → `Blocked`
-4. 차단 목록 일치 (`Ctrl+C/V/X/Z/Y/A/S/F/P/W/T`, `Alt+F4/Tab/Esc/Space`, `Ctrl+Esc`) → `Blocked`
-5. 다른 항목(활성·비활성 무관)의 키와 일치 → `Duplicate`
-6. `F1`~`F12` 단독, `Shift+F1~F12`, `Ctrl+Shift+T/N/Esc`, `Ctrl+Shift+0~9`, `Alt+0~9` → `Warning`
-7. 그 외 → `Ok`
+2. **비허용/무효 가상 키 차단** *(JSON 가져오기 우회 방지)*: `vk <= 0`, `vk > 0xFE`, `VK_LBUTTON(0x01)`, `VK_RBUTTON(0x02)`, `VK_LWIN(0x5B)`, `VK_RWIN(0x5C)` → `Blocked`
+3. **(v1.3) 마우스 측면·휠 버튼(`VK_MBUTTON(0x04)` / `VK_XBUTTON1(0x05)` / `VK_XBUTTON2(0x06)`) 분기**:
+   - `Modifiers == None` → `Blocked` (`"브라우저·탐색기의 기본 동작(뒤로/앞으로·새 탭)을 보호하기 위해 Ctrl·Alt·Shift 중 하나 이상과 함께 입력해야 합니다."`)
+   - `Modifiers != None` → **7단계(다른 항목과 내부 중복 검사)**로 이동 후 통과 시 `Ok`
+4. 수식 키 없음 + (`F1`~`F12` 아님) → `Blocked`
+5. 수식 키가 `Shift` 단독 + 문자·숫자·기호(`OEM_*`, `Space`, `Enter`) → `Blocked`
+6. 차단 목록 일치 (`Ctrl+C/V/X/Z/Y/A/S/F/P/W/T`, `Alt+F4/Tab/Esc/Space`, `Ctrl+Esc`) → `Blocked`
+7. 다른 항목(활성·비활성 무관)의 키와 일치 → `Duplicate`
+8. `F1`~`F12` 단독, `Shift+F1~F12`, `Ctrl+Shift+T/N/Esc`, `Ctrl+Shift+0~9`, `Alt+0~9` → `Warning`
+9. 그 외 → `Ok`
 
 ---
 
-## 6. 폴더 실행과 경로 상태 (F-04, PRD §4.2)
+## 6. 대상 실행과 경로 상태 (F-04, F-11, F-14, F-16, PRD §4.2)
 
-### 6.1 `LaunchCoordinator` & `ShellExecuteLaunchStrategy`
-UI 스레드에서 호출 시 **즉시 반환(≤ 2ms)**하며, 항목별 단일 비행 가드(`_inFlight`)와 격리된 STA 백그라운드 스레드(동시 상한 `SemaphoreSlim(8, 8)`)로 실행한다.
+### 6.1 `LaunchCoordinator` & 6종 실행 전략
+UI 스레드에서 호출 시 **즉시 반환(≤ 2ms)**하며, 항목별 단일 비행 가드(`_inFlight`)와 격리된 STA 백그라운드 스레드(동시 상한 `SemaphoreSlim(8, 8)`)로 §3.2의 6종 전략 중 하나를 실행한다.
 
 ```csharp
 // UI 스레드에서 호출 — 즉시 반환
-public void Launch(HotkeyItemModel item)
+public void Launch(HotkeyItemModel item, long? triggerTimestamp = null)
 {
     if (!_inFlight.TryAdd(item.Id, 0)) return;              // 항목별 single-flight
     if (!_concurrencyLimit.Wait(0))                         // 동시 상한 8 (극단적 오프라인 연타 방어)
@@ -478,8 +566,11 @@ public void Launch(HotkeyItemModel item)
         return;
     }
 
-    var expandedPath = Environment.ExpandEnvironmentVariables(item.TargetPath);
-    var strategy = ResolveStrategy(item);                   // v1.0: ShellExecuteLaunchStrategy
+    // url / click / shell:AppsFolder\ 대상은 환경 변수 확장을 건너뜀 (%20 등 손상 방지)
+    var target = (item.IsUrlType || item.IsClickType || item.IsAppsFolderTarget)
+        ? item.TargetPath
+        : Environment.ExpandEnvironmentVariables(item.TargetPath);
+    var strategy = ResolveStrategy(item);                   // §3.2 6종 전략 선택
 
     var thread = new Thread(() =>
     {
@@ -488,9 +579,11 @@ public void Launch(HotkeyItemModel item)
             null, 1500, Timeout.Infinite);
         try
         {
-            var result = strategy.Launch(expandedPath);
+            var result = strategy.Launch(target);
             slowTimer.Change(Timeout.Infinite, Timeout.Infinite);
-            if (!result.Success)
+            if (result.Success)
+                _dispatcher.BeginInvoke(() => _onLaunchSucceeded(item, result.ActionKind)); // F-13 OSD 배너
+            else
                 _dispatcher.BeginInvoke(() => _onLaunchFailed(item, result));
         }
         finally
@@ -500,8 +593,8 @@ public void Launch(HotkeyItemModel item)
         }
     }) { IsBackground = true, Name = $"Launch-{item.Id:N}" };
 
-    thread.SetApartmentState(ApartmentState.STA);           // ShellExecute COM 안전성 보장
-    thread.Start();
+    thread.SetApartmentState(ApartmentState.STA);           // ShellExecute / IShellWindows COM 안전성 보장
+    thread.Start();                                         // triggerTimestamp 존재 시 hotkey.dispatch_ms 기록
 }
 ```
 
@@ -533,7 +626,7 @@ public void Launch(HotkeyItemModel item)
 | 네트워크 변화 | `NetworkChange.NetworkAvailabilityChanged`, `NetworkAddressChanged` → `CheckAll()` (2초 디바운스) |
 | 디스플레이 구성 변화 (v1.2) | `SystemEvents.DisplaySettingsChanged` → `CheckAll()` (모니터 분리·해상도 변경 시 `click` 좌표 범위 즉시 재판정) |
 | 실행 실패 | 해당 항목 `Recheck` |
-| (조건부) 주기 확인 | Phase 0 `Q-3` 실측 결과 Drive 연결 알림이 오지 않으면, `Offline` 항목만 60초 간격 재확인 |
+| (보류) 주기 확인 | 현행은 `WM_DEVICECHANGE` + 창 활성화·실행 실패 재확인으로 운영, 오프라인 복귀 지연 이슈 발생 시 `Offline` 항목 60초 폴링 검토 (`Q-3`) |
 
 ### 6.3 `PathNormalizer` & `DropClassifier`
 - **`PathNormalizer`**:
@@ -541,9 +634,9 @@ public void Launch(HotkeyItemModel item)
   - 드라이브 루트(`C:\`)는 끝 구분자 유지, 비교는 `StringComparer.OrdinalIgnoreCase`.
   - `config.json`에는 사용자가 입력한 원문(환경 변수 포함)을 저장하고 비교·실행 시에만 정규화·확장.
 - **`DropClassifier`**:
-  - 입력: `DataFormats.FileDrop` 문자열 배열.
-  - 디렉터리 → `Folder` / `.lnk` → 순수 Win32 COM `IShellLinkW` + `IPersistFile`(외부 Interop 어셈블리 없음)로 대상 경로 해석 후 디렉터리면 `Folder`, 아니면 `Unsupported` / 그 외 → `Unsupported`.
-  - `.lnk` 대상 경로 존재 확인은 짧은 타임아웃(500ms)을 적용해 오프라인 대상 링크 드롭 시 UI 멈춤 방지.
+  - 입력: `DataFormats.FileDrop` 문자열 배열 (및 `MainWindow`에서 텍스트/URL 드롭 별도 처리).
+  - 분류: 디렉터리 → `Folder` / `.exe` → `App` / `.url` → `UrlNormalizer.TryExtractUrlFromInternetShortcutContent`로 `http`/`https` 추출 → `Url` / `.lnk` → 순수 Win32 COM `IShellLinkW` + `IPersistFile`로 대상 경로 해석 후 디렉터리면 실제 폴더 경로(`Folder`), `.exe`면 인자·작업 디렉터리 보존을 위해 `.lnk` 경로 유지(`App`), 그 외 → `Unsupported`.
+  - 대상 경로 존재 확인은 짧은 타임아웃(500ms)을 적용해 오프라인 대상 링크 드롭 시 UI 멈춤 방지.
 
 ---
 
@@ -582,15 +675,23 @@ flowchart LR
 7. Phase 0에서 Google Drive 경로에 대해 2·3단계 동작을 1,000회 반복 실측한다 (`R-2`).
 
 ### 7.3 로드와 복구
-1. `config.json` 없음 → 기본 `AppConfig` (첫 실행).
-2. `config.json` 파싱 성공 → `schemaVersion > CurrentVersion`이면 **ReadOnly 모드**; 낮으면 `IConfigMigration` 순차 실행 후 사용.
-3. 파싱 실패 → `config.json.bak` 로드 시도 → 성공 시 `bak`을 `config.json`으로 복사하고 알림.
+1. `config.json` 없음 → 기본 `AppConfig` (`schemaVersion: 2`, `minAppVersion: "1.3.0"`, 첫 실행).
+2. `config.json` 파싱 성공:
+   - **`schemaVersion > CurrentSchemaVersion` (상위 버전 안전 보호)**:
+     - 먼저 `JsonObject`에서 `schemaVersion`과 `minAppVersion` 문자열을 안전하게 추출한다.
+     - 본문(`settings`/`items`) 역직렬화를 시도하되, 미래 스키마 구조 변경으로 역직렬화가 실패(`JsonException`)하더라도 **절대 `.bak` 복구나 `.corrupt` 격리를 수행하지 않고** 빈 안전 모델 + **ReadOnly 모드**로 연다.
+     - **배너 렌더링·다국어 정합 (`ReadOnlyReasonKind`)**: `ConfigLoadInfo`가 사유 유형(`PortableNotWritable` / `StandardNotWritable` / `NewerSchema`)과 메타데이터(`MinAppVersion`·`SchemaVersion`·오류 상세)를 구조화해 보관한다. `MainViewModel`은 `NewerSchema`일 때 `Banner.ReadOnlyPrefix`(`"설정을 저장할 수 없습니다: "`)를 붙이지 않고 `"더 최신 버전 설정이라 읽기 전용으로 열렸습니다. v{minAppVersion} 이상으로 업데이트해 주세요."`(버전 정보 없으면 `"최신 버전으로 업데이트해 주세요."`)를 **단독 문장**으로 표시하며, `⚙`에서 언어 전환 시 배너 문구도 즉시 재포맷한다.
+   - **`schemaVersion < CurrentSchemaVersion` (`v1 → v2` 자동 마이그레이션)**:
+     - `ConfigSerializer.Deserialize`는 기본 내장 마이그레이션 목록(`DefaultMigrations = [new SchemaV1ToV2Migration()]`)을 자동 적용한다(`migrations` 인수가 생략돼도 기본 파이프라인 실행).
+     - 기동 시 **메모리에서 무손실 변환해 정상 로드**하며, 디스크 파일은 사용자가 실제로 설정을 변경·저장할 때 `schemaVersion: 2`, `minAppVersion: "1.3.0"`으로 기록한다(단순 실행만으로 구버전 롤백을 방해하지 않음). 단, 사용자가 `설정 내보내기(JSON)`를 실행하면 메모리 모델 기준으로 `schemaVersion: 2`, `minAppVersion: "1.3.0"` 파일이 생성된다.
+3. 파싱 실패(`schemaVersion` 판독 불가 등 실제 JSON 손상) → `config.json.bak` 로드 시도 → 성공 시 `bak`을 `config.json`으로 복사하고 알림.
 4. 둘 다 실패 → `config.json`을 `config.json.corrupt.yyyyMMddHHmmss`로 이름 변경해 보존, 기본 설정으로 시작 및 알림.
 
-### 7.4 스키마 (`schemaVersion: 1`, v1.2 호환) 및 직렬화 규칙
+### 7.4 스키마 (`schemaVersion: 2`, v1.3 계획 — `v1 → v2` 자동 마이그레이션) 및 직렬화 규칙
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "minAppVersion": "1.3.0",
   "settings": {
     "startAtLogin": false,
     "defaultLaunchMode": "focusExisting",
@@ -615,17 +716,21 @@ flowchart LR
       "type": "click",
       "targetPath": "click://screen/1240,680?button=left&restore=1",
       "launchMode": null,
-      "hotkey": { "modifiers": ["Control", "Alt"], "virtualKey": 51 },
+      "hotkey": { "modifiers": ["Control"], "virtualKey": 5 },
       "enabled": true
     }
   ]
 }
 ```
-- **지원 `type` 값**: `"folder"`, `"app"`(로컬 `.exe`/`.lnk` 또는 `shell:AppsFolder\<AUMID>`), `"url"`(`http://`·`https://`), `"click"`(`click://<mode>/<x>,<y>?button=<btn>&restore=<0|1>`). 기존 `schemaVersion: 1`을 유지해 구버전 앱에서도 전방 호환성을 깨지 않는다.
+- **지원 `type` 값**: `"folder"`, `"app"`(로컬 `.exe`/`.lnk` 또는 `shell:AppsFolder\<AUMID>`), `"url"`(`http://`·`https://`), `"click"`(`click://<mode>/<x>,<y>?button=<btn>&restore=<0|1>`).
+- **마우스 측면 버튼 저장 및 마이그레이션 (`v1 → v2`)**:
+  - Windows 공식 가상 키 코드 `VK_XBUTTON1 = 5`, `VK_XBUTTON2 = 6`을 기존 `hotkey` 객체에 그대로 저장하되, 구버전 `v1.2` 이하 앱에서 `VK_0x05` 깨짐·거짓 충돌이 발생하지 않도록 `schemaVersion`을 `2`로 올리고 `minAppVersion: "1.3.0"`을 기록한다.
+  - `SchemaV1ToV2Migration` (`FromVersion = 1`)은 `JsonNode` 단계에서 `schemaVersion`을 `2`, `minAppVersion`을 `"1.3.0"`으로 갱신하며 기존 설정·항목·`Extra` 필드를 100% 보존한다.
 - **JSON 내보내기/가져오기 (`ConfigImportPlanner`)**:
-  - 모드: `Merge`(기존 유지 + 중복 대상 건너뛰기) / `Replace`(목록·환경 설정 덮어쓰기).
+  - `v1`과 `v2` 백업 파일을 모두 지원(`SchemaV1ToV2Migration` 경유)하며, `Merge`/`Replace` 모드를 제공하고 결과 `AppConfig`에 `SchemaVersion = 2`, `MinAppVersion = "1.3.0"`을 기록한다.
+  - 상위 스키마 버전(`IsNewerUnsupportedSchema == true`) 파일을 가져오려 하면 `minAppVersion`을 포함한 업데이트 안내 문구(`"더 최신 버전 설정 파일입니다. v{minAppVersion} 이상으로 업데이트한 뒤 가져와 주세요."`)로 안전하게 거부한다.
   - 기기 종속 값(`startAtLogin`, `hasShownTrayHint`, `windowBounds`)은 항상 현재 PC 값을 유지.
-  - 보안·무결성 필터: 비정상 `url`(비 `http`/`https`)·비정상 `click` 스펙은 `RejectedUnsafeCount`로 거부, 차단 단축키(`Ctrl+C` 등)나 중복 단축키는 안전하게 해제(`ClearedHotkeyCount`)한 뒤 항목만 가져온다.
+  - 보안·무결성 필터: 비정상 `url`(비 `http`/`https`)·비정상 `click` 스펙은 `RejectedUnsafeCount`로 거부, 차단 단축키(`Ctrl+C`, 수식 키 없는 단독 `XButton1/2`, 비허용 마우스 클릭 등)나 중복 단축키는 안전하게 해제(`ClearedHotkeyCount`)한 뒤 항목만 가져온다.
 - **Source Generation + 한글 비이스케이프 결합**:
   ```csharp
   var options = new JsonSerializerOptions
@@ -639,7 +744,7 @@ flowchart LR
 - **전방 호환성 (PRD F-06)**:
   - `type`, `launchMode`, `defaultLaunchMode`는 문자열 그대로 모델에 보관(모르는 값 유실 방지). 모르는 `type` 항목은 UI에 표시하되 실행·편집 불가로 보존.
   - 루트, `settings`, 각 항목에 `[JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }`를 두어 신버전 필드를 재저장 시 보존.
-  - 마이그레이션은 `IConfigMigration { int From { get; } JsonNode Migrate(JsonNode root); }`로 `JsonNode` 단계에서 순차 적용 후 역직렬화.
+  - 마이그레이션은 `IConfigMigration { int FromVersion { get; } JsonNode Migrate(JsonNode root); }`로 `JsonNode` 단계에서 순차 적용 후 역직렬화.
 
 ---
 
@@ -679,10 +784,10 @@ flowchart LR
 - **`StartupApproved` (읽기 전용)**: `HKCU\...\Explorer\StartupApproved\Run`의 `WinHotKey` `REG_BINARY` 첫 바이트가 홀수(`(bytes[0] & 0x01) != 0`)면 작업 관리자에서 비활성화된 상태 → `"작업 관리자 > 시작 앱에서 꺼져 있습니다"` 안내.
 
 ### 8.3 트레이 (`TrayIconService`)
-- `NotifyIcon` + 기본 `ContextMenuStrip` (PRD §5.1에 따라 v1.0은 표준 Windows 메뉴 스타일 사용).
+- `NotifyIcon` + 기본 `ContextMenuStrip` (PRD §5.1에 따라 표준 Windows 메뉴 스타일 사용).
 - 아이콘: `tray.ico`, `tray-paused.ico` (16/20/24/32px 멀티 해상도 포함).
 - 좌클릭: `MouseClick`에서 `MouseButtons.Left`만 처리 → `ShowMainWindow()`.
-- 우클릭 메뉴: `Opening` 이벤트에서 매번 동적 재구성(`빠른 열기` 최대 10개 최신화, 10개 초과 시 `더 보기...`).
+- 우클릭 메뉴: `Opening` 이벤트에서 매번 동적 재구성(`빠른 열기` 최대 10개 최신화, 10개 초과 시 `더 보기...`). 경로 `Missing`·미지원 타입 및 **v1.2 `click` 항목은 제외**한다. 각 항목 우측 단축키 텍스트에는 `KeyFormatter`가 생성한 다국어 문자열(v1.3: `Ctrl + 마우스 뒤로` / `Ctrl + Mouse Back`)을 탭 구분(`\t`)으로 표시한다.
 - 알림: `ShowBalloonTip` (Windows 11 알림 센터 토스트).
 - `explorer.exe` 재시작 복원: `NotifyIcon` 내부 최상위 `NativeWindow`가 `TaskbarCreated`를 자동 처리(`T-16`으로 검증).
 - 종료 시(`Exit` / `SessionEnding`): `Visible = false` → `Dispose()`로 유령 아이콘 방지.
@@ -692,6 +797,7 @@ flowchart LR
 - `--minimized` 기동 시에는 `MainWindow`를 생성하지 않고 트레이 클릭 또는 IPC `ACTIVATE` 최초 수신 시점에 **지연 생성**한다(대기 메모리 ≤ 70MB 달성).
 - `Closing`: 트레이 `종료` 플래그가 아니면 `e.Cancel = true; Hide();`. 최초 숨김이면 트레이 알림 + `hasShownTrayHint = true` 저장. 창 닫기/숨김 시 현재 위치·크기를 `WindowBoundsDto`로 저장한다.
 - `WindowStartupLocation`: 저장된 `windowBounds`가 `WindowBoundsValidator.ValidateOrFallback`을 통과하면 `Manual`로 복원, 모니터 분리 등으로 화면 밖이면 `CenterScreen`으로 안전 복귀. 기본 740×490, 최소 640×420.
+- **(v1.3) 녹화 중 창 마우스 캡처 수명**: `MainViewModel.IsRecordingBannerVisible` 전환과 연동해 `Mouse.Capture(this, CaptureMode.SubTree)`를 획득·해제하며, `PreviewMouseDown`/`PreviewMouseUp`/`Deactivated`/`Closing`에서 §5.1.1 규칙을 강제한다.
 
 ### 8.5 v1.1 고도화 구현 명세 (F-11~F-14, URL, 다국어)
 - **F-11 기존 탐색기 창 스마트 포커스**: `ExplorerInterop`이 COM `IShellWindows`로 열린 파일 탐색기 창과 Windows 11 활성 탭 경로를 열거하고, `ExplorerPathMatcher.FindBestMatchingWindow`가 정규화 경로와 일치하는 창(활성 탭 우선)을 선택한다. `WindowFocusService.FocusWindow`가 최대화 상태를 보존하면서 해당 창을 포그라운드로 활성화한다.
@@ -717,13 +823,13 @@ flowchart LR
 - 모든 오버레이를 숨기고 닫은 뒤 컴포지터 반영을 위해 25ms 대기 후 `WindowFromPoint` → `GetAncestor(GA_ROOT)` → `GetWindowRect`/`GetWindowTextW`로 클릭 지점 아래 실제 대상 창의 상대 오프셋 `(dx, dy)`을 계산해 `EditClickItemDialog`에 전달한다.
 
 #### 3) 클릭 실행 및 수식 키 간섭 방지 (`ScreenClickLaunchStrategy` + `ScreenClickInterop`)
-1. **수식 키 간섭 방지 (`WaitOrReleaseModifiers(300)`)**: `GetAsyncKeyState`로 좌/우 `Ctrl`, `Alt`, `Shift` 눌림을 10ms 간격으로 최대 300ms 대기하고, 300ms 후에도 눌려 있는 수식 키에는 `SendInput(INPUT_KEYBOARD, KEYEVENTF_KEYUP)`을 주입해 대상 앱의 `Ctrl+Click` 오동작을 차단한다.
+1. **수식 키·마우스 버튼 간섭 방지 (`WaitOrReleaseModifiers(300)`)**: `GetAsyncKeyState`로 좌/우 `Ctrl`, `Alt`, `Shift` 및 **(v1.3)** 마우스 트리거 버튼(`VK_MBUTTON = 0x04`, `VK_XBUTTON1 = 0x05`, `VK_XBUTTON2 = 0x06`)의 물리 해제를 10ms 간격으로 최대 300ms 대기한다. 300ms 후에도 눌려 있는 키보드 수식 키에는 `SendInput(INPUT_KEYBOARD, KEYEVENTF_KEYUP)`을 주입해 대상 앱의 `Ctrl+Click` 오동작을 차단한다(마우스 버튼에는 가상 업 이벤트를 주입하지 않음).
 2. **정확한 물리 픽셀 클릭 (`PerformClick`)**:
    - `restoreCursor == true`이면 `GetCursorPos`로 현재 커서 좌표를 저장한다.
    - 혼합 DPI 환경의 커서 이동 정밀도를 위해 `SetCursorPos(absX, absY)`를 선행 호출한 뒤, 정규화 좌표로 `SendInput`(`MOVE` + `DOWN` + `UP`, `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`)을 전송한다.
    - `DoubleLeft`는 35ms 간격으로 2회 클릭 입력을 전송한다.
    - 커서 복귀가 켜져 있으면 대상 창이 `WM_*BUTTONUP`을 처리하도록 25ms 대기 후 `SetCursorPos(savedX, savedY)`로 원위치시킨다.
-3. **UI/트레이 통합**: 하단 액션 바 `[ + | - | ⌖ ]` 전용 버튼, `EditClickItemDialog`(좌표 기준·버튼·커서 복귀·위치 다시 찍기·UIPI 안내), 이름 더블클릭 시 즉시 실행 대신 편집 창 오픈, 트레이 `빠른 열기`에서 `click` 항목 제외.
+3. **UI/트레이 통합**: 하단 액션 바 `[ + | - |  ⌖ 좌표클릭 ]` 전용 버튼, `EditClickItemDialog`(좌표 기준·버튼·커서 복귀·위치 다시 찍기·UIPI 안내), 이름 더블클릭 시 즉시 실행 대신 편집 창 오픈, 트레이 `빠른 열기`에서 `click` 항목 제외.
 
 ---
 
@@ -750,19 +856,19 @@ flowchart LR
     -p:DebugType=none `
     -o dist/WinHotKey
   ```
-  - **핵심 실측 근거**: `EnableCompressionInSingleFile=true`는 번들을 프라이빗 힙에 압축 해제해 대기 메모리(Private Working Set)가 `111.23 MB`로 치솟는 반면, **`EnableCompressionInSingleFile=false`**는 디스크 파일 백업 매핑을 사용해 **대기 메모리 `23.09 MB`**(목표 ≤ 70 MB의 1/3)를 달성하면서도 ZIP 크기(`66.99 MB`)·폴더 크기(`166.89 MB`)·파일 수(9개)·`%TEMP%` 무추출을 모두 만족한다.
+  - **핵심 실측 근거**: `EnableCompressionInSingleFile=true`는 번들을 프라이빗 힙에 압축 해제해 대기 메모리(Private Working Set)가 `111.23 MB`로 치솟는 반면, **`EnableCompressionInSingleFile=false`**는 디스크 파일 백업 매핑을 사용해 **대기 메모리 `23.09 MB`**(목표 ≤ 70 MB의 1/3)를 달성하면서도 ZIP 크기(`66.99 MB`)·폴더 크기(`166.89 MB`)·파일 수(v1.0 실측 9개, v1.2 `THIRD-PARTY-NOTICES.txt` 포함 10개)·`%TEMP%` 무추출을 모두 만족한다.
 - 트리밍(`PublishTrimmed`)은 WPF 미지원이므로 사용하지 않는다.
-- ZIP 구조: `WinHotKey-1.2.0-win-x64.zip` → `WinHotKey/` (`WinHotKey.exe`, WPF 네이티브 DLL 5개, 빈 `portable.flag`, `README.txt`, `LICENSE.txt`).
+- ZIP 구조: `WinHotKey-<version>-win-x64.zip` → `WinHotKey/` (`WinHotKey.exe`, WPF 네이티브 DLL 5개, 빈 `portable.flag`, `README.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` — 총 10개 파일).
 
 ### 9.3 설치형 배포 (`F-15`, Inno Setup 6)
-- 스크립트: `installer/WinHotKey.iss`, 일괄 빌드: `scripts/build-release.ps1` (포터블 ZIP + 설치 파일 동시 생성).
-- 산출물: `dist/WinHotKey-1.2.0-Setup.exe` (LZMA2/max 압축, 약 50.6 MB).
+- 스크립트: `installer/WinHotKey.iss`, 일괄 빌드: `scripts/build-release.ps1` (`%TEMP%` 스테이징 출력 후 `dist\` 복사 — Google Drive/OneDrive 파일 잠금 방지).
+- 산출물: `dist/WinHotKey-<version>-Setup.exe` (LZMA2/max 압축, 약 50.6 MB, `VersionInfoVersion=<version>.0`).
 - 설계 원칙:
   - **사용자 단위 무권한 설치**: `PrivilegesRequired=lowest`, 기본 경로 `{autopf}\WinHotKey` (`%LOCALAPPDATA%\Programs\WinHotKey`), `x64compatible`.
-  - **표준 모드 전환**: `portable.flag`를 제외하고 배포해 설치본이 `%APPDATA%\WinHotKey\config.json`에 설정을 저장하도록 보장.
-  - **안전한 업그레이드/제거**: 트레이 상주 특성상 `WM_CLOSE`로 종료되지 않으므로 `PrepareToInstall`·`InitializeUninstall`에서 실행 중인 `WinHotKey.exe`를 선종료.
-  - **자동 실행 등록 정리**: `CurUninstallStepChanged(usPostUninstall)`에서 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinHotKey`를 항상 삭제하고, 대화형 제거 시 사용자 데이터(`%APPDATA%\WinHotKey`, `%LOCALAPPDATA%\WinHotKey`) 삭제 여부를 선택(기본 유지).
-  - **다국어 마법사**: 한국어(`Korean.isl`) / 영어(`Default.isl`) 지원.
+  - **표준 모드 전환**: `portable.flag`를 제외하고 `README.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`를 포함해 배포, 설치본이 `%APPDATA%\WinHotKey\config.json`에 설정을 저장하도록 보장.
+  - **안전한 업그레이드/제거**: 트레이 상주 특성상 `WM_CLOSE`로 종료되지 않으므로 `PrepareToInstall`·`InitializeUninstall`에서 실행 중인 `WinHotKey.exe`를 선종료하고 실제 종료(`ResultCode = 0`) 시 `Sleep(300)`으로 파일 핸들 해제를 대기.
+  - **조건부 자동 실행·`StartupApproved` 정리**: `CurUninstallStepChanged(usPostUninstall)`에서 `HKCU\...\Run\WinHotKey`가 현재 설치 경로(`{app}\WinHotKey.exe`)를 가리킬 때만 `Run`과 작업 관리자 `StartupApproved\Run\WinHotKey`를 함께 삭제(별도 포터블본 보호 + `Run` 부재 시 고아 `StartupApproved` 정리). 대화형 제거 시 사용자 데이터(`%APPDATA%\WinHotKey`, `%LOCALAPPDATA%\WinHotKey`) 삭제 여부 선택(기본 유지).
+  - **다국어 마법사**: 한국어(`Korean.isl`) / 영어(`Default.isl`) 지원, 자동 실행 옵션을 별도 작업 그룹(`추가 설정:` / `Additional options:`)으로 분리.
 
 ---
 
@@ -770,12 +876,13 @@ flowchart LR
 
 | 지표 (PRD §6) | 방법 | 표본 |
 | :--- | :--- | :--- |
-| 앱 내부 반응 ≤ 50ms | `WM_HOTKEY` 수신 → `Thread.Start()` 직전까지 `Stopwatch`, `hotkey.dispatch_ms` 로그 | 50회, p95 |
+| 앱 내부 반응 ≤ 50ms | `WM_HOTKEY` 또는 **(v1.3)** `WH_MOUSE_LL` 수신 → `Thread.Start()` 직전까지 `Stopwatch`, `hotkey.dispatch_ms` 로그 | 50회, p95 |
 | 체감 오픈 p95 ≤ 1s | 진단 빌드: `WM_HOTKEY` 시각 → `SetWinEventHook(EVENT_OBJECT_SHOW)`로 새 `CabinetWClass` 창 표시 시각 | 로컬 SSD 폴더 30회 |
 | 대기 메모리 ≤ 70MB | 창 숨김 10분 후(및 `--minimized` 기동 후) `\Process(WinHotKey)\Working Set - Private` | 3회 평균 |
 | 유휴 CPU ≤ 0.5% | `typeperf "\Process(WinHotKey)\% Processor Time" -si 1 -sc 600` 평균 ÷ 논리 코어 수 | 10분 |
+| **(v1.3)** 마우스 훅 1000Hz 고속 이동 | 마우스 항목 1개 이상 활성 상태에서 1000Hz 마우스 연속 고속 이동 30초간 `typeperf` CPU 증가(≤ 1%) 및 `파일 열기` 모달 중 커서 끊김 0회 확인 (`T-31`) | 30초 × 3회 |
 | 시작 ≤ 1.5s | `Process.StartTime` → `startup.complete` 로그 시각 (Release, 로컬 폴더, 콜드 1회 + 웜 9회) | 10회 |
-| 배포 크기 | ZIP 파일 크기, 압축 해제 폴더 크기 (Phase 0 실측 후 PRD `Q-2` 확정) | 1회 |
+| 배포 크기 (확정) | 릴리스 빌드별 ZIP(≤ 75MB) · 압축 해제 폴더(≤ 175MB) · `Setup.exe`(≤ 60MB) 크기 확인 (`Q-2` 확정) | 릴리스별 1회 |
 
 측정 결과는 `docs/perf-v1.0.md`에 기록한다.
 
@@ -783,7 +890,7 @@ flowchart LR
 
 ## 11. 테스트 계획
 
-### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit — 13개 파일, 총 174개 케이스)
+### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit — 14개 파일, 총 198개 케이스)
 | 테스트 파일 / 대상 | 케이스 수 | 주요 검증 내용 |
 | :--- | :---: | :--- |
 | `HotkeyValidatorTests` (`HotkeyValidator`) | 43 | PRD F-05 표 모든 행, 같은 키 재입력(`Unchanged`), 비활성 항목과 중복 |
@@ -799,6 +906,7 @@ flowchart LR
 | `ConfigImportExportTests` (`ConfigImportPlanner`) | 3 | JSON 내보내기/가져오기 `Merge`·`Replace`, 중복/차단 단축키 필터링 |
 | `GlobalHotkeyServiceTests` (`GlobalHotkeyService`) | 3 | `MOD_NOREPEAT` 전달, `ApplyAll` 실패 목록, `SuspendReason` 중첩(`UserPause \| Recording \| Picking`) 격리 |
 | `PathNormalizerAndDropClassifierTests` (`PathNormalizer`, `DropClassifier`) | 3 | 대소문자, 끝 `\`, 드라이브 루트, 환경 변수, 폴더/파일/`.lnk` 드롭 |
+| `MouseTriggerAndSchemaTests` (`MouseTriggerMatcher`, `SchemaV1ToV2Migration`, `HotkeyValidator`, `KeyFormatter`, `GlobalHotkeyService`) | 24 | 수식 키 없는 단독 `MButton`/`XButton1`/`XButton2` 차단, 좌/우클릭 차단, 다운/업 쌍 소비(수식 키 선해제 포함), `Win` 키 혼입 무시, `LLMHF_INJECTED` 필터, 훅 지연 생성/해제 및 녹화 가로채기 전달, `v1 → v2` 무손실 마이그레이션, `minAppVersion` 읽기 전용 안내, 한국어/영어 마우스 표기 |
 
 ### 11.2 수동 테스트 매트릭스
 | # | 시나리오 | 기대 결과 |
@@ -829,22 +937,31 @@ flowchart LR
 | T-24 | **(v1.2)** 브라우저 링크 위 좌표에 `Ctrl+Alt+1` 등록 후 키를 누른 채 클릭 실행 | `Ctrl+Click`(새 탭) 오동작 없이 일반 좌클릭으로 동작 (`WaitOrReleaseModifiers`) |
 | T-25 | **(v1.2)** 보조 모니터 좌표를 `screen` 모드로 등록 후 보조 모니터 분리 | `DisplaySettingsChanged`로 `화면 범위 밖` 표시, 실행 시 클릭 차단 및 트레이 알림 |
 | T-26 | **(v1.2)** `activeWindow` 모드 + 좌/더블/우클릭 + 커서 복귀 On/Off | 창 이동 후에도 창 상대 위치 클릭, 커서 복귀 On 시 원래 위치 복원, `Esc`/우클릭 피커 취소 정상 |
+| T-27 | **(v1.3)** 레코더에서 ① 단독 `마우스 뒤로` ② 창 내부 `Ctrl + 마우스 뒤로` ③ 창 바깥 `Ctrl + 마우스 뒤로` | ① 차단·안내 ② 즉시 녹화 및 `Ctrl + 마우스 뒤로`/`Ctrl + Mouse Back` 표시 ③ 아래 창 누수 없이 녹화 취소 + 단축키 버튼 붉은 강조·상단 팝업 안내 |
+| T-28 | **(v1.3)** 브라우저·탐색기 포그라운드에서 `Ctrl + 마우스 뒤로` 실행(`Ctrl`을 먼저 떼고 마우스 버튼 해제) | 페이지가 뒤로 가지 않고 지정 항목만 정확히 1회 실행 |
+| T-29 | **(v1.3)** 메모장·Chrome·탐색기 포그라운드에서 `Alt + 마우스 뒤로` 실행 후 `Alt` 해제 | 대상 앱 메뉴바 포커스가 열리지 않고 지정 항목만 정상 실행 (`Q-6` 검증) |
+| T-30 | **(v1.3)** `Ctrl + 마우스 뒤로`에 `F-16 좌표클릭` 연결 실행 + `Win + Ctrl + 마우스 뒤로` 입력 | 좌표클릭은 마우스 버튼·수식 키 해제 후 1회 정확 클릭 / `Win` 혼입 입력은 오발동 없이 무시 |
+| T-31 | **(v1.3)** `파일 열기` 모달 표시 중 & 1000Hz 마우스 고속 이동 · 절전/잠금 복귀 | 커서 끊김 0회, 모달 중·절전/잠금 복귀 후 마우스 단축키 정상 동작 (활성 마우스 항목 0개 시 훅 해제 확인) |
+| T-32 | **(v1.3)** `schemaVersion: 1` 자동 마이그레이션 & 더 높은 버전(`schemaVersion: 99`, `minAppVersion: "9.0.0"`) 로드 | `v1`은 기존 항목 무손실 `v2` 변환 / 상위 버전은 읽기 전용 배너에 `"v9.0.0 이상으로 업데이트해 주세요"` 안내 표시 |
 
-> PRD의 v1.0 DoD는 T-01~T-20을 필수로 지정하며, v1.2 DoD는 T-23~T-26을 실기 검증 항목으로 지정한다. T-21, T-22는 Phase 3 추가 검증 항목이다.
+> PRD의 v1.0 DoD는 T-01~T-20, v1.2 DoD는 T-23~T-26, v1.3 DoD는 T-27~T-32를 실기 검증 항목으로 지정한다. T-21, T-22는 Phase 3 추가 검증 항목이다.
 
 ---
 
-## 12. 위험과 Phase 0 스파이크
+## 12. 위험과 스파이크
 
 | # | 위험 | 확인 방법 | 실패 시 대안 |
 | :--- | :--- | :--- | :--- |
-| R-1 | 배포 크기·시작 시간 트레이드오프 | `PublishSingleFile`(추출 없음) vs `false` × `ReadyToRun` 유무별 publish 실측 | 최적 조합 확정 및 PRD 목표치 갱신 (`Q-2`) |
-| R-2 | Google Drive 경로에서 `File.Replace` 미지원·실패 | 테스트 앱으로 Drive 폴더에서 1,000회 저장 반복 | §7.2 대체 경로(`Copy`→`Move`)만 사용 |
-| R-3 | 관리자 권한 창 포그라운드에서 단축키 미동작 | T-06 실측 | v1.1 관리자 실행 옵션 검토 (`Q-1`) |
-| R-4 | Drive 가상 드라이브 연결 시 `WM_DEVICECHANGE` 미발생 | 로그인 직후 Drive 연결 시점 로그 확인 | `Offline` 항목 60초 주기 확인 (`Q-3`) |
+| R-1 | 배포 크기·시작 시간 트레이드오프 | `PublishSingleFile`(추출 없음) vs `false` × `ReadyToRun` 유무별 publish 실측 | ✅ `Compression=false + R2R=true` 확정 (`Q-2`, `perf-v1.0.md`) |
+| R-2 | Google Drive 경로에서 `File.Replace` 미지원·실패 | 테스트 앱으로 Drive 폴더에서 1,000회 저장 반복 | ✅ Drive 실측 100% 성공 + `Copy`→`Move` 대체 경로·5회 백오프 유지 |
+| R-3 | 관리자 권한 창 포그라운드에서 단축키·클릭·마우스 훅 제약 | `T-06` 실측 기록 (`Q-1`) | ✅ `asInvoker` 유지 확정 (관리자 승격 비목표); UIPI 제약은 UI·README 안내 |
+| R-4 | Drive 가상 드라이브 연결 시 `WM_DEVICECHANGE` 미발생 | 로그인 직후 Drive 연결 시점 로그 확인 | 보류 (`Q-3`) — 현행 이벤트 + 창 활성화 재확인 유지, 필요 시 `Offline` 60초 폴링 검토 |
 | R-5 | `ThemeMode` Fluent 테마의 고대비·컨트롤 렌더링 결함 | T-17 사전 확인 | 고대비일 때 `ThemeMode="None"`으로 전환 |
 | R-6 | 한국어 IME에서 `ImeProcessedKey` 동작 차이 (신·구버전 IME) | T-01을 두 IME 설정에서 확인 | `HwndSource` 훅에서 `WM_KEYDOWN`/`WM_SYSKEYDOWN` 직접 처리 |
-| R-7 | 미서명 exe 백신 오탐 | VirusTotal 사전 확인 | README 안내, v1.1 서명 앞당기기 |
+| R-7 | 미서명 exe 백신 오탐 (`WH_MOUSE_LL` 추가 포함, `Q-5`) | Release 빌드 Windows Defender + VirusTotal 사전 확인 | README 안내, 코드 서명·MS Store 배포 검토 |
+| **R-8** | **(v1.3)** `Alt + 마우스 뒤로/앞으로` 실행 후 대상 앱 메뉴바 포커스 누수 (`Q-6`) | T-29 실측 (Chrome·메모장·탐색기) | 메뉴 마스킹 키(`VK 0xE8` 다운/업 주입) 적용, 미해결 시 `Alt` 조합 경고/대안 마스킹 검토 |
+| **R-9** | **(v1.3)** `WH_MOUSE_LL` 훅 타임아웃·커서 버벅임 (모달·1000Hz 마우스·절전 복귀) | T-31 실측 | UI 스레드 완전 분리(`DedicatedMouseHookThread`) + 절전/잠금 복귀 시 훅 자가 재설치 |
+| **R-10** | **(v1.3)** 창 마우스 캡처(`Mouse.Capture`)가 경고 모달 또는 창 닫기 조작을 방해 | T-27 + `PendingConfirm` 실측 | `PendingConfirm`·모든 종료 경로에서 즉시 `ReleaseMouseCapture()` 강제 |
 
 ---
 
@@ -853,4 +970,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | 1.0 | 2026-12-14 | 초안 작성 (PRD Rev 1.5 기반) |
 | 1.1 | 2026-12-14 | **양쪽 TRD 검토·통합**: ① `HWND_MESSAGE`가 `WM_DEVICECHANGE` 브로드캐스트를 받지 못하는 결함을 **숨김 최상위 창(`HiddenMessageWindow`)**으로 수정 ② `GlobalHotkeyService`에 **`SuspendReason` 플래그(`UserPause \| Recording`)** 도입 ③ `ShellExecuteLaunchStrategy`에 **격리 STA 워커 내부 디렉터리 검증 + 끝 `\` 보장 + 1.5s 지연 타이머 + 동시 상한(8)** 추가(오실행·OS 에러 팝업 차단) ④ `KeyFormatter`를 고정 테이블 + `MapVirtualKeyExW` + 확장 키 bit-24 폴백 하이브리드로 보강 ⑤ **Named Pipe 조기 시작 + 클라이언트 5회 재시도**로 중복 실행 경합 제거 ⑥ `--minimized` **`MainWindow` 지연 생성** 및 `SessionEnding` 종료 훅 명시 ⑦ `System.Text.Json` **Source Generation + 한글 비이스케이프 + `[JsonExtensionData]`** 결합 ⑧ Phase 0 스파이크에 `PublishSingleFile=true(IncludeNativeLibrariesForSelfExtract=false)` 후보 추가 |
-| **1.2** | 2026-12-14 | **v1.1~v1.2 구현 현행화**: ① 6종 실행 전략(`FocusOrOpenFolderStrategy`, `AppLaunchStrategy`, `FocusOrToggleAppStrategy`, `UrlLaunchStrategy`, `ScreenClickLaunchStrategy`) 및 `LaunchActionKind`/OSD 연동 반영 ② v1.2 솔루션 트리·`WinHotKey.csproj`(`1.2.0`)·`schemaVersion: 1` 확장 스키마(`language`, `windowBounds`, 4종 `type`, `ConfigImportPlanner`) 갱신 ③ `SuspendReason.Picking` 및 `PathHealthService`의 4종 상태 확인 + `DisplaySettingsChanged` 반영 ④ §8.5(v1.1 고도화 명세) 및 §8.6(v1.2 화면 클릭 엔진·모니터별 물리 좌표 피커·수식 키 간섭 방지) 신설 ⑤ 단위 테스트 현황(13개 파일, 174개 케이스) 및 v1.2 수동 테스트(`T-23`~`T-26`) 추가 ⑥ §9.3 `F-15` 사용자 단위 설치형 배포(`installer/WinHotKey.iss`, `scripts/build-release.ps1`) 반영 |
+| 1.2 | 2026-12-14 | **v1.1~v1.2 구현 현행화**: ① 6종 실행 전략(`FocusOrOpenFolderStrategy`, `AppLaunchStrategy`, `FocusOrToggleAppStrategy`, `UrlLaunchStrategy`, `ScreenClickLaunchStrategy`) 및 `LaunchActionKind`/OSD 연동 반영 ② v1.2 솔루션 트리·`WinHotKey.csproj`(`1.2.0`)·`schemaVersion: 1` 확장 스키마(`language`, `windowBounds`, 4종 `type`, `ConfigImportPlanner`) 갱신 ③ `SuspendReason.Picking` 및 `PathHealthService`의 4종 상태 확인 + `DisplaySettingsChanged` 반영 ④ §8.5(v1.1 고도화 명세) 및 §8.6(v1.2 화면 클릭 엔진·모니터별 물리 좌표 피커·수식 키 간섭 방지) 신설 ⑤ 단위 테스트 현황(13개 파일, 174개 케이스) 및 v1.2 수동 테스트(`T-23`~`T-26`) 추가 ⑥ §9.3 `F-15` 사용자 단위 설치형 배포(`installer/WinHotKey.iss`, `scripts/build-release.ps1`) 반영 |
+| 1.3 | 2026-12-15 | **v1.3 `F-17` 마우스 측면 버튼 조합 설계 반영 (PRD Rev 1.9 기준)**: `DedicatedMouseHookThread`, `MouseTriggerMatcher`, `MainWindow` 창 마우스 캡처 녹화·외부 시도 팝업, `schemaVersion: 2`(`v1→v2` 마이그레이션 + `minAppVersion`), `F-16` 버튼 해제 대기, `T-27~T-32`·`R-8~R-10` 추가 |
+| 1.4 | 2026-12-15 | **Rev 1.3 비판적 검토 10건 보강**: ① `DedicatedMouseHookThread` GC 델리게이트 고정(`GC.KeepAlive`)·`PeekMessage`+`ManualResetEventSlim` 결정론적 시작/종료·단일 파일 `hMod = nint.Zero`·UI `Dispatcher.BeginInvoke` 마샬링 경계·`ResetTransientState()` 고착 방지 명시 ② `Alt` 메뉴 마스킹 키(`VK 0xE8`) 훅 스레드 동기 주입으로 변경(레이스 제거) ③ 창 바깥 `XButton` 시도 시 `PreviewMouseUp`까지 흡수 후 캡처 해제 + 녹화 칸 외 좌클릭 소비 + `IsOutsideMouseWarning`을 `IsConflict`와 분리 ④ `ConfigSerializer` 기본 `DefaultMigrations` 내장 + 상위 스키마 역직렬화 실패 시 `.corrupt` 오격리 차단 + 메모리 우선 마이그레이션 시점 확정 ⑤ `WTSUnRegisterSessionNotification` 쌍 해제 및 §1/`DropClassifier` 문서 정합성 정리 |
+| **1.5** | 2026-12-15 | **PRD↔TRD 종합 교차 검토 15건 일괄 반영 ([PRD.md](./PRD.md) Rev 1.10 동기화)**: ① §5.1.1 창 내부 `XButton`도 `Down` 스냅샷 → `Up` 흡수·캡처 해제 후 커밋으로 일원화하고 모든 취소 경로에서 대기 플래그 초기화 ② §5.3 마우스 훅 설치 실패 롤백 전용 문구 분기 및 4상태 FSM 다이어그램에 `Mouse.Capture`·외부 `XButton` 전이 반영 ③ §5.4 `HotkeyValidator` 번호 오기 수정 + 비허용 마우스/무효 VK 차단 단계 추가 ④ §7.3/§7.4 `ReadOnlyReasonKind` 구조화(중복 접두사 제거·한/영 전환)·`ConfigImportPlanner`의 `minAppVersion` 처리·`IConfigMigration.FromVersion` 시그니처 통일·`Export` v2 명시 ⑤ §3.1(4상태)·§3.5(마우스 훅/WTS 종료)·§4.1(`WM_POWERBROADCAST`/`WM_WTSSESSION_CHANGE`)·§6.1(6종 전략·환경 변수 선별 확장·OSD)·§8.3(`click` 제외·마우스 표기)·§8.4(`Mouse.Capture`)·§8.6(`[ + \| - \| ⌖ 좌표클릭 ]`)·§9.2(파일 수)·§10(1000Hz·`WH_MOUSE_LL` 측정)·§12(`R-1`~`R-4`) 전면 정합화 |

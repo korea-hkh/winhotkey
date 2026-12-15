@@ -37,16 +37,17 @@ public static class ConfigImportPlanner
 
         if (parsed.IsNewerUnsupportedSchema)
         {
-            return new ConfigImportPlan(
-                false,
-                Strings.Format("Config.ImportNewerSchema", parsed.Config.SchemaVersion),
-                null);
+            var msg = !string.IsNullOrWhiteSpace(parsed.DetectedMinAppVersion)
+                ? Strings.Format("Config.ImportNewerSchemaWithVersion", parsed.DetectedMinAppVersion)
+                : Strings.Get("Config.ImportNewerSchemaGeneric");
+            return new ConfigImportPlan(false, msg, null);
         }
 
         var imported = parsed.Config;
         var result = new AppConfig
         {
             SchemaVersion = AppConfig.CurrentSchemaVersion,
+            MinAppVersion = AppConfig.CurrentMinAppVersion,
             Settings = new AppSettings
             {
                 // 자동 실행 레지스트리 상태·최초 힌트·현재 PC 창 위치는 현재 기기 상태 유지

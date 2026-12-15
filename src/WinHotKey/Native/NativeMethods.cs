@@ -7,6 +7,13 @@ internal static class NativeMethods
 {
     public const int WM_HOTKEY = 0x0312;
     public const int WM_DEVICECHANGE = 0x0219;
+    public const int WM_POWERBROADCAST = 0x0218;
+    public const int WM_WTSSESSION_CHANGE = 0x02B1;
+
+    public const int PBT_APMRESUMESUSPEND = 0x0007;
+    public const int PBT_APMRESUMEAUTOMATIC = 0x0012;
+    public const int WTS_SESSION_UNLOCK = 0x8;
+    public const uint NOTIFY_FOR_THIS_SESSION = 0;
 
     public const int DBT_DEVICEARRIVAL = 0x8000;
     public const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
@@ -57,6 +64,14 @@ internal static class NativeMethods
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DeleteObject(nint hObject);
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool WTSUnRegisterSessionNotification(nint hWnd);
 
     [DllImport("shell32.dll", PreserveSig = true)]
     public static extern int SHGetKnownFolderItem(

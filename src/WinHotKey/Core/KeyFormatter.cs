@@ -1,3 +1,5 @@
+using WinHotKey.Core.Localization;
+
 namespace WinHotKey.Core;
 
 public interface IKeyboardLayoutProvider
@@ -65,6 +67,15 @@ public static class KeyFormatter
 
     public static string FormatKeyName(int vk, IKeyboardLayoutProvider? layout = null)
     {
+        if (vk == KeyCombination.VkMButton)
+            return Strings.Get("Key.MouseMiddle");
+
+        if (vk == KeyCombination.VkXButton1)
+            return Strings.Get("Key.MouseBack");
+
+        if (vk == KeyCombination.VkXButton2)
+            return Strings.Get("Key.MouseForward");
+
         if (vk is >= 0x30 and <= 0x39)
             return ((char)vk).ToString();
 

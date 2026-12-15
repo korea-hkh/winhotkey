@@ -12,6 +12,7 @@
         AllowDrop="True"
         DragOver="OnWindowDragOver"
         Drop="OnWindowDrop"
+        PreviewMouseDown="OnWindowPreviewMouseDown"
         Activated="OnWindowActivated"
         Deactivated="OnWindowDeactivated"
         Closing="OnWindowClosing">
@@ -192,10 +193,10 @@
                         Padding="10,7"
                         Margin="0,0,0,6"
                         Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVis}}">
-                    <TextBlock FontSize="12" TextWrapping="Wrap">
-                        <Run Text="{Binding [Banner.ReadOnlyPrefix], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" FontWeight="SemiBold" />
-                        <Run Text="{Binding ReadOnlyReason, Mode=OneWay}" />
-                    </TextBlock>
+                    <TextBlock Text="{Binding ReadOnlyBannerText, Mode=OneWay}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
                 </Border>
 
                 <!-- 저장 실패 배너 -->
@@ -804,7 +805,6 @@
                                             HorizontalAlignment="Stretch"
                                             HorizontalContentAlignment="Center"
                                             Padding="8,6"
-                                            IsEnabled="{Binding CanEdit}"
                                             Click="OnSelectKoreanFromPopupClick"
                                             AutomationProperties.Name="한국어">
                                         <Button.Style>
@@ -836,7 +836,6 @@
                                             HorizontalAlignment="Stretch"
                                             HorizontalContentAlignment="Center"
                                             Padding="8,6"
-                                            IsEnabled="{Binding CanEdit}"
                                             Click="OnSelectEnglishFromPopupClick"
                                             AutomationProperties.Name="English">
                                         <Button.Style>

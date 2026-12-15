@@ -114,18 +114,18 @@ public sealed class Strings : INotifyPropertyChanged
         // Top global banners
         ["Banner.Paused"] = "단축키가 일시 중지되었습니다.",
         ["Banner.Resume"] = "재개",
-        ["Banner.Recording"] = "단축키 입력 중 — 다른 전역 단축키는 잠시 꺼져 있습니다 (Esc로 취소, Backspace로 해제)",
+        ["Banner.Recording"] = "단축키 입력 중 — 키 조합 또는 Ctrl/Alt/Shift + 마우스 측면·휠 클릭 (Esc 취소, Backspace 해제)",
         ["Banner.ReadOnlyPrefix"] = "설정을 저장할 수 없습니다: ",
         ["Banner.StartupMismatchPrefix"] = "자동 실행이 다른 위치에 등록되어 있습니다: ",
         ["Banner.StartupMismatchButton"] = "현재 위치로 변경",
 
         // List & items
-        ["List.AutomationName"] = "등록된 폴더 단축키 목록",
+        ["List.AutomationName"] = "등록된 단축키 목록",
         ["Item.Enable.Auto"] = "항목 활성화",
         ["Item.Edit.Auto"] = "항목 편집",
         ["Item.Retry.Auto"] = "단축키 등록 재시도",
         ["List.EmptyHint"] = "폴더·프로그램(.exe)·웹사이트 주소를 끌어다 놓거나 '+' 버튼으로 추가하세요",
-        ["Footer.RecommendedHint"] = "권장: Ctrl+Alt+문자/숫자 · 드롭 또는 '+'(폴더·앱·URL) / '⌖'(화면 클릭)으로 추가하세요.",
+        ["Footer.RecommendedHint"] = "권장: Ctrl+Alt+키 / Ctrl+마우스 뒤로·앞으로·휠 클릭 · 드롭 또는 '+' / '⌖'로 추가하세요.",
         ["Footer.Add.Tooltip"] = "폴더·응용프로그램·웹사이트 추가",
         ["Footer.Remove.Tooltip"] = "선택 항목 삭제",
         ["Footer.AddClick.Label"] = "좌표클릭",
@@ -166,13 +166,20 @@ public sealed class Strings : INotifyPropertyChanged
         ["SettingsPopup.Import"] = "설정 가져오기 (JSON)...",
         ["SettingsPopup.Import.Auto"] = "설정 가져오기",
 
+        // Key display names (v1.3 mouse side/middle buttons)
+        ["Key.MouseMiddle"] = "마우스 휠 클릭",
+        ["Key.MouseBack"] = "마우스 뒤로",
+        ["Key.MouseForward"] = "마우스 앞으로",
+
         // Recorder
-        ["Recorder.Popover"] = "새 단축키 입력 (Esc 취소)",
+        ["Recorder.Popover"] = "키 또는 수식 키+마우스 측면·휠 클릭 입력 (Esc 취소)",
+        ["Recorder.OutsideMouseWarning"] = "마우스 버튼은 WinHotKey 창 내부에서 입력해 주세요",
         ["Recorder.PressKeys"] = "키 입력 중...",
         ["Recorder.NoHotkey"] = "단축키 없음",
         ["Recorder.Tooltip.Unsupported"] = "지원하지 않는 형식입니다.",
         ["Recorder.Tooltip.Conflict"] = "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다. 재시도하거나 다른 키를 지정해 주세요.",
-        ["Recorder.Tooltip.NoHotkey"] = "클릭하여 단축키를 지정하세요.",
+        ["Recorder.Tooltip.MouseConflict"] = "마우스 단축키 감지를 시작하지 못했습니다. 재시도하거나 보안 프로그램·권한 상태를 확인해 주세요.",
+        ["Recorder.Tooltip.NoHotkey"] = "클릭하여 키보드 또는 수식 키+마우스 측면·휠 클릭 단축키를 지정하세요.",
         ["Recorder.Tooltip.Assigned"] = "클릭하여 단축키를 변경하거나 Backspace/Delete로 해제하세요.",
 
         // Item tooltips & warnings
@@ -320,11 +327,14 @@ public sealed class Strings : INotifyPropertyChanged
         ["Feedback.DropDuplicate"] = "이미 등록된 대상입니다.",
         ["Feedback.DropUnsupported"] = "폴더, 실행 파일(.exe/.lnk), 웹사이트(.url)만 지원합니다.",
         ["Feedback.HotkeyOsConflict"] = "Windows 또는 다른 앱에서 이미 사용 중인 단축키입니다. 기존 단축키를 유지합니다.",
+        ["Feedback.MouseHookInstallFailed"] = "마우스 단축키 감지를 시작하지 못했습니다. 보안 프로그램이나 권한 상태를 확인해 주세요.",
         ["Feedback.HotkeyCleared"] = "'{0}'의 단축키를 해제했습니다.",
         ["Feedback.HotkeySet"] = "'{0}'에 {1} 단축키를 설정했습니다.",
 
         // Validation & recording
         ["Validation.NeedModifier"] = "수식 키(Ctrl, Alt, Shift) 없이 일반 키 단독으로는 등록할 수 없습니다.",
+        ["Validation.MouseModifierRequired"] = "브라우저·탐색기의 기본 동작(뒤로/앞으로·새 탭)을 보호하기 위해 Ctrl·Alt·Shift 중 하나 이상과 함께 입력해야 합니다.",
+        ["Validation.InvalidKeyBlocked"] = "마우스 좌/우클릭 및 지원하지 않는 키는 등록할 수 없습니다.",
         ["Validation.ShiftOnlyBlocked"] = "Shift 단독 조합은 대문자 및 기호 입력을 막으므로 등록할 수 없습니다.",
         ["Validation.CoreEditBlocked"] = "복사·붙여넣기·저장 등 핵심 편집/시스템 단축키는 등록할 수 없습니다.",
         ["Validation.CoreSystemBlocked"] = "창 전환·닫기 등 Windows 핵심 시스템 단축키는 등록할 수 없습니다.",
@@ -351,11 +361,15 @@ public sealed class Strings : INotifyPropertyChanged
         ["Config.ReadOnlyPortable"] = "포터블 폴더에 쓰기 권한이 없습니다 ({0}).",
         ["Config.ReadOnlyStandard"] = "설정 폴더에 쓰기 권한이 없습니다 ({0}).",
         ["Config.ReadOnlyNewerSchema"] = "이 설정 파일(버전 {0})은 현재 앱보다 최신 버전에서 생성되어 읽기 전용으로 열렸습니다.",
+        ["Config.ReadOnlyNewerSchemaWithVersion"] = "더 최신 버전 설정이라 읽기 전용으로 열렸습니다. v{0} 이상으로 업데이트해 주세요.",
+        ["Config.ReadOnlyNewerSchemaGeneric"] = "더 최신 버전 설정이라 읽기 전용으로 열렸습니다. 최신 버전으로 업데이트해 주세요.",
         ["Config.SaveRetrying"] = "설정 저장 실패 — 다시 시도 중",
         ["Config.RecoveredBak"] = "설정 파일이 손상되어 직전 백업(config.json.bak)에서 복구했습니다.",
         ["Config.CorruptReset"] = "설정 파일과 백업이 모두 손상되어 원본을 '{0}'(으)로 보존하고 초기 설정으로 시작했습니다.",
         ["Config.ImportInvalidFormat"] = "설정 파일 형식이 올바르지 않습니다: {0}",
         ["Config.ImportNewerSchema"] = "현재 앱보다 최신 스키마 버전(v{0})의 백업 파일은 가져올 수 없습니다.",
+        ["Config.ImportNewerSchemaWithVersion"] = "더 최신 버전 설정 파일입니다. v{0} 이상으로 업데이트한 뒤 가져와 주세요.",
+        ["Config.ImportNewerSchemaGeneric"] = "더 최신 버전 설정 파일입니다. 최신 버전으로 업데이트한 뒤 가져와 주세요.",
         ["Launch.EmptyPath"] = "경로가 비어 있습니다.",
         ["Launch.FolderNotFound"] = "폴더를 찾을 수 없습니다.",
         ["Launch.NotAFolder"] = "대상이 폴더가 아닙니다.",
@@ -391,7 +405,7 @@ public sealed class Strings : INotifyPropertyChanged
         // Top global banners
         ["Banner.Paused"] = "Hotkeys are paused.",
         ["Banner.Resume"] = "Resume",
-        ["Banner.Recording"] = "Recording shortcut — other global hotkeys are paused (Esc to cancel, Backspace to clear)",
+        ["Banner.Recording"] = "Recording shortcut — press keys or Ctrl/Alt/Shift + mouse side/middle button (Esc cancel, Backspace clear)",
         ["Banner.ReadOnlyPrefix"] = "Cannot save settings: ",
         ["Banner.StartupMismatchPrefix"] = "Startup is registered at another location: ",
         ["Banner.StartupMismatchButton"] = "Update to current",
@@ -402,7 +416,7 @@ public sealed class Strings : INotifyPropertyChanged
         ["Item.Edit.Auto"] = "Edit item",
         ["Item.Retry.Auto"] = "Retry hotkey registration",
         ["List.EmptyHint"] = "Drop folders, apps (.exe), or website URLs here, or click '+' to add",
-        ["Footer.RecommendedHint"] = "Recommended: Ctrl+Alt+Key · Drop items, or click '+' (folder/app/URL) or '⌖' (screen click).",
+        ["Footer.RecommendedHint"] = "Recommended: Ctrl+Alt+Key or Ctrl+Mouse Back/Forward/Middle · Drop items, or click '+' / '⌖'.",
         ["Footer.Add.Tooltip"] = "Add folder, application, or website",
         ["Footer.Remove.Tooltip"] = "Remove selected item",
         ["Footer.AddClick.Label"] = "Click Point",
@@ -443,13 +457,20 @@ public sealed class Strings : INotifyPropertyChanged
         ["SettingsPopup.Import"] = "Import settings (JSON)...",
         ["SettingsPopup.Import.Auto"] = "Import settings",
 
+        // Key display names (v1.3 mouse side/middle buttons)
+        ["Key.MouseMiddle"] = "Mouse Middle",
+        ["Key.MouseBack"] = "Mouse Back",
+        ["Key.MouseForward"] = "Mouse Forward",
+
         // Recorder
-        ["Recorder.Popover"] = "Enter new shortcut (Esc to cancel)",
+        ["Recorder.Popover"] = "Press keys or Modifier+Mouse side/middle click (Esc cancel)",
+        ["Recorder.OutsideMouseWarning"] = "Please press mouse buttons inside the WinHotKey window",
         ["Recorder.PressKeys"] = "Press keys...",
         ["Recorder.NoHotkey"] = "No shortcut",
         ["Recorder.Tooltip.Unsupported"] = "Unsupported item type.",
         ["Recorder.Tooltip.Conflict"] = "Already in use by Windows or another app. Click Retry or choose another shortcut.",
-        ["Recorder.Tooltip.NoHotkey"] = "Click to assign a shortcut.",
+        ["Recorder.Tooltip.MouseConflict"] = "Failed to start mouse shortcut detection. Click Retry or check your security software.",
+        ["Recorder.Tooltip.NoHotkey"] = "Click to assign a keyboard or Modifier+mouse side/middle-click shortcut.",
         ["Recorder.Tooltip.Assigned"] = "Click to change shortcut, or press Backspace/Delete to clear.",
 
         // Item tooltips & warnings
@@ -597,11 +618,14 @@ public sealed class Strings : INotifyPropertyChanged
         ["Feedback.DropDuplicate"] = "Already registered.",
         ["Feedback.DropUnsupported"] = "Only folders, executables (.exe/.lnk), and websites (.url) are supported.",
         ["Feedback.HotkeyOsConflict"] = "Shortcut is already in use by Windows or another app. Keeping previous shortcut.",
+        ["Feedback.MouseHookInstallFailed"] = "Failed to start mouse shortcut detection. Please check your security software or permissions.",
         ["Feedback.HotkeyCleared"] = "Cleared shortcut for '{0}'.",
         ["Feedback.HotkeySet"] = "Assigned {1} to '{0}'.",
 
         // Validation & recording
         ["Validation.NeedModifier"] = "A modifier key (Ctrl, Alt, or Shift) is required for standard keys.",
+        ["Validation.MouseModifierRequired"] = "To protect browser and Explorer navigation (Back/Forward/Middle-click), mouse buttons require Ctrl, Alt, or Shift.",
+        ["Validation.InvalidKeyBlocked"] = "Mouse left/right clicks and unsupported keys cannot be registered.",
         ["Validation.ShiftOnlyBlocked"] = "Shift-only shortcuts are blocked because they interfere with typing uppercase letters and symbols.",
         ["Validation.CoreEditBlocked"] = "Core editing/system shortcuts (copy, paste, save, etc.) cannot be registered.",
         ["Validation.CoreSystemBlocked"] = "Core Windows system shortcuts (switch/close window, etc.) cannot be registered.",
@@ -628,11 +652,15 @@ public sealed class Strings : INotifyPropertyChanged
         ["Config.ReadOnlyPortable"] = "No write permission in portable folder ({0}).",
         ["Config.ReadOnlyStandard"] = "No write permission in config folder ({0}).",
         ["Config.ReadOnlyNewerSchema"] = "This config file (v{0}) was created by a newer version and opened in read-only mode.",
+        ["Config.ReadOnlyNewerSchemaWithVersion"] = "Opened in read-only mode because this config is from a newer version. Please update to v{0} or later.",
+        ["Config.ReadOnlyNewerSchemaGeneric"] = "Opened in read-only mode because this config is from a newer version. Please update to the latest version.",
         ["Config.SaveRetrying"] = "Failed to save settings — retrying",
         ["Config.RecoveredBak"] = "Config file was corrupted and restored from backup (config.json.bak).",
         ["Config.CorruptReset"] = "Config and backup were corrupted. Saved original as '{0}' and started with defaults.",
         ["Config.ImportInvalidFormat"] = "Invalid config file format: {0}",
         ["Config.ImportNewerSchema"] = "Cannot import backup with newer schema version (v{0}).",
+        ["Config.ImportNewerSchemaWithVersion"] = "This backup was created by a newer version. Please update to v{0} or later before importing.",
+        ["Config.ImportNewerSchemaGeneric"] = "This backup was created by a newer version. Please update to the latest version before importing.",
         ["Launch.EmptyPath"] = "Path is empty.",
         ["Launch.FolderNotFound"] = "Folder not found.",
         ["Launch.NotAFolder"] = "Target is not a folder.",

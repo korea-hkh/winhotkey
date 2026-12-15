@@ -55,16 +55,17 @@ public partial class App : Application
 
         // 4. 로거 시작
         _logger = new LoggingService();
-        _logger.Info("app.start", $"version=1.2.0 minimized={isMinimized}");
+        _logger.Info("app.start", $"version=1.3.0 minimized={isMinimized}");
 
         // 5. 설정 저장 모드 결정 및 로드/복구 + UI 언어 초기화
         _configService = new ConfigService(logger: _logger);
         var loadInfo = _configService.InitializeAndLoad();
         Strings.Instance.SetLanguageCode(loadInfo.Config.Settings.Language);
 
-        // 6. 숨김 최상위 메시지 창 + 전역 단축키 서비스
+        // 6. 숨김 최상위 메시지 창 + 전용 마우스 훅 스레드(지연 활성화) + 전역 단축키 서비스
         var messageWindow = new HiddenMessageWindow();
-        _hotkeyService = new GlobalHotkeyService(messageWindow, _logger);
+        var mouseHookThread = new DedicatedMouseHookThread(Dispatcher, _logger);
+        _hotkeyService = new GlobalHotkeyService(messageWindow, _logger, mouseHookThread);
 
         // 7. 실행 코디네이터(F-11 스마트 포커스 / F-14 앱 토글) + 설치 앱 감지 + OSD + 경로 점검 + 자동 실행
         _installedAppsService = new InstalledAppsService(_logger);

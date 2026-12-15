@@ -72,4 +72,20 @@ public static class KeyCaptureMapper
 
         return CaptureAction.FromCandidate(new KeyCombination(modifiers, virtualKey));
     }
+
+    public static CaptureAction MapMouseButton(int virtualKey, bool ctrl, bool alt, bool shift, bool win)
+    {
+        if (!KeyCombination.IsMouseButtonVk(virtualKey))
+            return CaptureAction.Ignored;
+
+        if (win)
+            return CaptureAction.WinUnsupported;
+
+        var modifiers = HotkeyModifier.None;
+        if (ctrl) modifiers |= HotkeyModifier.Control;
+        if (alt) modifiers |= HotkeyModifier.Alt;
+        if (shift) modifiers |= HotkeyModifier.Shift;
+
+        return CaptureAction.FromCandidate(new KeyCombination(modifiers, virtualKey));
+    }
 }

@@ -12,10 +12,12 @@ public sealed class HiddenMessageWindow : INativeHotkeyApi
 {
     private readonly HwndSource _hwndSource;
     private readonly Dispatcher _dispatcher;
+    private readonly bool _wtsSessionRegistered;
     private bool _disposed;
 
     public event Action<int>? HotkeyMessageReceived;
     public event Action? VolumeDeviceChanged;
+    public event Action? SystemResumedOrUnlocked;
 
     public HiddenMessageWindow()
     {
@@ -34,6 +36,18 @@ public sealed class HiddenMessageWindow : INativeHotkeyApi
 
         _hwndSource = new HwndSource(parameters);
         _hwndSource.AddHook(WndProc);
+
+        // v1.3: 세션 잠금 해제 시 WH_MOUSE_LL 자가 재설치를 위한 best-effort 알림 등록
+        try
+        {
+            _wtsSessionRegistered = NativeMethods.WTSRegisterSessionNotification(
+                _hwndSource.Handle,
+                NativeMethods.NOTIFY_FOR_THIS_SESSION);
+        }
+        catch
+        {
+            _wtsSessionRegistered = false;
+        }
     }
 
     public bool RegisterHotKey(int id, uint fsModifiers, uint vk, out int win32Error)
@@ -80,6 +94,24 @@ public sealed class HiddenMessageWindow : INativeHotkeyApi
             }
         }
 
+        if (msg == NativeMethods.WM_POWERBROADCAST)
+        {
+            var pbt = wParam.ToInt32();
+            if (pbt == NativeMethods.PBT_APMRESUMEAUTOMATIC ||
+                pbt == NativeMethods.PBT_APMRESUMESUSPEND)
+            {
+                SystemResumedOrUnlocked?.Invoke();
+            }
+        }
+
+        if (msg == NativeMethods.WM_WTSSESSION_CHANGE)
+        {
+            if (wParam.ToInt32() == NativeMethods.WTS_SESSION_UNLOCK)
+            {
+                SystemResumedOrUnlocked?.Invoke();
+            }
+        }
+
         return nint.Zero;
     }
 
@@ -93,6 +125,10 @@ public sealed class HiddenMessageWindow : INativeHotkeyApi
     {
         if (_disposed) return;
         _disposed = true;
+        if (_wtsSessionRegistered && !_hwndSource.IsDisposed)
+        {
+            try { NativeMethods.WTSUnRegisterSessionNotification(_hwndSource.Handle); } catch { }
+        }
         _hwndSource.RemoveHook(WndProc);
         _hwndSource.Dispose();
     }

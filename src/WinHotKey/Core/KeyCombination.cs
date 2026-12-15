@@ -11,9 +11,19 @@ public enum HotkeyModifier
 
 public sealed record KeyCombination(HotkeyModifier Modifiers, int VirtualKey)
 {
+    public const int VkLButton = 0x01;
+    public const int VkRButton = 0x02;
+    public const int VkMButton = 0x04;
+    public const int VkXButton1 = 0x05;
+    public const int VkXButton2 = 0x06;
+
     public bool HasControl => (Modifiers & HotkeyModifier.Control) != 0;
     public bool HasAlt => (Modifiers & HotkeyModifier.Alt) != 0;
     public bool HasShift => (Modifiers & HotkeyModifier.Shift) != 0;
+    public bool IsMouseButton => IsMouseButtonVk(VirtualKey);
+
+    public static bool IsMouseButtonVk(int virtualKey) =>
+        virtualKey is VkMButton or VkXButton1 or VkXButton2;
 
     public string[] ToModifierNames()
     {

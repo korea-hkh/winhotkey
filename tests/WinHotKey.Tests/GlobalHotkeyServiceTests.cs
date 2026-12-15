@@ -94,6 +94,9 @@ public sealed class GlobalHotkeyServiceTests
 
         public event Action<int>? HotkeyMessageReceived;
         public event Action? VolumeDeviceChanged;
+#pragma warning disable CS0067
+        public event Action? SystemResumedOrUnlocked;
+#pragma warning restore CS0067
 
         public bool RegisterHotKey(int id, uint fsModifiers, uint vk, out int win32Error)
         {

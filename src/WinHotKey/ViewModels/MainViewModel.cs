@@ -30,6 +30,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _recordingTimer;
 
     private readonly StorageMode _storageMode;
+    private readonly ReadOnlyReasonKind _readOnlyKind;
+    private readonly string? _readOnlyDetail;
+    private readonly string? _newerSchemaMinAppVersion;
     private IReadOnlyList<InstalledAppInfo> _allInstalledApps = [];
     private bool _suppressStartAtLoginCallback;
     private bool _suppressSettingCallbacks;
@@ -65,11 +68,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(ImportConfigCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(FixStartupMismatchCommand))]
-    [NotifyCanExecuteChangedFor(nameof(SetLanguageCommand))]
     private bool _isReadOnly;
 
     [ObservableProperty]
     private string? _readOnlyReason;
+
+    [ObservableProperty]
+    private string? _readOnlyBannerText;
 
     [ObservableProperty]
     private bool _isSaveFailing;
@@ -111,9 +116,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _activeCountSummary = Strings.Format("Summary.Active", 0);
 
     public bool CanEdit => !IsReadOnly;
+    public bool IsRecordingActive => _recordingSession.State == RecordingState.Recording;
     public bool IsKorean => Strings.Instance.IsKorean;
     public bool IsEnglish => Strings.Instance.IsEnglish;
-    public string AppVersionText => "WinHotKey 1.2";
+    public string AppVersionText => "WinHotKey 1.3";
     public LaunchMode EffectiveDefaultLaunchMode =>
         AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
 
@@ -128,6 +134,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Func<ConfigImportMode?>? ChooseImportModeHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
+    public Action<bool>? RecordingCaptureChangedHandler { get; set; }
 
     public MainViewModel(
         ConfigLoadInfo loadInfo,
@@ -155,8 +162,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _logger = logger;
 
         _storageMode = loadInfo.Mode;
+        _readOnlyKind = loadInfo.ReadOnlyKind;
+        _readOnlyDetail = loadInfo.ReadOnlyDetail;
+        _newerSchemaMinAppVersion = loadInfo.NewerSchemaMinAppVersion;
         IsReadOnly = loadInfo.IsReadOnly;
         ReadOnlyReason = loadInfo.ReadOnlyReason;
+        ReadOnlyBannerText = BuildReadOnlyBannerText();
         StorageModeBadge = GetStorageModeBadgeText();
         ShowCloudSyncNotice = loadInfo.IsInCloudSyncFolder;
 
@@ -193,25 +204,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.LaunchSucceeded += OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed += OnLaunchFailed;
         _installedAppsService.AppsCacheUpdated += OnInstalledAppsCacheUpdated;
+        _hotkeyService.RecordingMouseCaptured += OnRecordingMouseCaptured;
         Strings.Instance.LanguageChanged += OnAppLanguageChanged;
 
         UpdateActiveCountSummary();
     }
 
-    [RelayCommand(CanExecute = nameof(CanEdit))]
+    [RelayCommand]
     private void SetLanguage(string? languageCode)
     {
-        if (IsReadOnly) return;
-
         var target = Strings.ParseLanguageCode(languageCode);
         var normalizedCode = Strings.ToCode(target);
         var changed = Strings.Instance.CurrentLanguage != target;
 
-        _config.Settings.Language = normalizedCode;
         if (changed)
             Strings.Instance.SetLanguage(target);
 
-        _configService.RequestSave(_config);
+        if (!IsReadOnly)
+        {
+            _config.Settings.Language = normalizedCode;
+            _configService.RequestSave(_config);
+        }
+
         SetInlineFeedback(Strings.Get("Feedback.LanguageChanged"), isError: false);
     }
 
@@ -220,12 +234,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsKorean));
         OnPropertyChanged(nameof(IsEnglish));
         StorageModeBadge = GetStorageModeBadgeText();
+        ReadOnlyBannerText = BuildReadOnlyBannerText();
+        ReadOnlyReason = ReadOnlyBannerText;
         UpdateActiveCountSummary();
         RebuildFilteredInstalledApps();
         _trayService.RefreshLocalization();
 
         foreach (var item in Items)
             item.RefreshLocalization();
+    }
+
+    private string? BuildReadOnlyBannerText()
+    {
+        if (!IsReadOnly)
+            return null;
+
+        if (_readOnlyKind != ReadOnlyReasonKind.None)
+        {
+            return ConfigService.FormatReadOnlyBannerText(
+                _readOnlyKind,
+                _readOnlyDetail,
+                _newerSchemaMinAppVersion,
+                Strings.Instance.CurrentLanguage);
+        }
+
+        return ReadOnlyReason;
     }
 
     private string GetStorageModeBadgeText() =>
@@ -738,7 +771,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (item.HotkeyStatus == HotkeyStatus.Active)
             SetInlineFeedback(Strings.Format("Feedback.RetrySuccess", item.Name), isError: false);
         else
-            SetInlineFeedback(Strings.Get("Feedback.RetryStillBusy"), isError: true);
+        {
+            var isMouse = item.Model.ToKeyCombination()?.IsMouseButton == true;
+            SetInlineFeedback(
+                Strings.Get(isMouse ? "Feedback.MouseHookInstallFailed" : "Feedback.RetryStillBusy"),
+                isError: true);
+        }
     }
 
     [RelayCommand]
@@ -859,6 +897,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyImportedConfig(AppConfig imported)
     {
+        _config.SchemaVersion = AppConfig.CurrentSchemaVersion;
+        _config.MinAppVersion = AppConfig.CurrentMinAppVersion;
         _config.Settings.DefaultLaunchMode = imported.Settings.DefaultLaunchMode;
         _config.Settings.ShowVisualFeedback = imported.Settings.ShowVisualFeedback;
         _config.Settings.Language = Strings.NormalizeLanguageCode(imported.Settings.Language);
@@ -1020,6 +1060,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (IsReadOnly || !item.IsSupportedType)
             return;
 
+        DismissAllOutsideMouseWarnings();
+
         if (_recordingSession.State != RecordingState.Idle)
         {
             if (_recordingSession.EditingItemId == item.Id)
@@ -1030,6 +1072,68 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectedItem = item;
         var transition = _recordingSession.Begin(item.Id, item.Model.ToKeyCombination());
         ApplyRecordingTransition(transition, item);
+    }
+
+    public void DismissAllOutsideMouseWarnings()
+    {
+        foreach (var vm in Items)
+            vm.DismissOutsideMouseWarning();
+    }
+
+    public void SetRecordingMouseIntercept(bool active, nint mainWindowHwnd)
+    {
+        if (active && mainWindowHwnd != nint.Zero)
+            _hotkeyService.BeginRecordingMouseIntercept(mainWindowHwnd);
+        else
+            _hotkeyService.EndRecordingMouseIntercept();
+    }
+
+    private void OnRecordingMouseCaptured(RecordedMouseButtonEvent ev)
+    {
+        if (_recordingSession.State != RecordingState.Recording)
+            return;
+
+        if (!ev.IsInsideTargetWindow)
+        {
+            HandleOutsideMouseAttempt();
+            return;
+        }
+
+        var action = KeyCaptureMapper.MapMouseButton(
+            ev.VirtualKey,
+            ev.CtrlDown,
+            ev.AltDown,
+            ev.ShiftDown,
+            ev.WinDown);
+        HandleActiveRecorderCapture(action);
+    }
+
+    public void HandleActiveRecorderCapture(CaptureAction action)
+    {
+        if (_recordingSession.State != RecordingState.Recording)
+            return;
+
+        var editingVm = FindEditingViewModel();
+        if (editingVm is null)
+            return;
+
+        HandleRecorderCapture(editingVm, action);
+    }
+
+    public void HandleOutsideMouseAttempt()
+    {
+        if (_recordingSession.State != RecordingState.Recording)
+            return;
+
+        var editingVm = FindEditingViewModel();
+        var transition = _recordingSession.HandleWindowDeactivated();
+        ApplyRecordingTransition(transition, editingVm);
+
+        if (editingVm is not null)
+        {
+            editingVm.ShowOutsideMouseWarning();
+            SetInlineFeedback(Strings.Get("Recorder.OutsideMouseWarning"), isError: true);
+        }
     }
 
     public void UpdateRecordingModifierPreview(HotkeyItemViewModel item, bool ctrl, bool alt, bool shift)
@@ -1092,6 +1196,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 item.RecordingPreviewText = null;
                 item.IsRecording = true;
             }
+            RecordingCaptureChangedHandler?.Invoke(true);
         }
 
         if (transition.StopTimer)
@@ -1104,6 +1209,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (transition.PromptWarning && transition.FeedbackMessage is not null)
         {
+            // 경고 모달 진입 직전 녹화 마우스 가로채기 즉시 해제 (TRD §5.1.1 / R-10)
+            _hotkeyService.EndRecordingMouseIntercept();
+            RecordingCaptureChangedHandler?.Invoke(false);
             var accepted = ConfirmWarningDialogHandler?.Invoke(transition.FeedbackMessage) ?? false;
             var next = _recordingSession.HandleConfirmDecision(accepted);
             ApplyRecordingTransition(next, item);
@@ -1112,12 +1220,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (transition.CommitRequested && item is not null)
         {
+            _hotkeyService.EndRecordingMouseIntercept();
+            RecordingCaptureChangedHandler?.Invoke(false);
             CommitRecordedHotkey(item, transition.CommitCombination, transition.IsClearOperation);
             return;
         }
 
         if (transition.ResumeRecording)
         {
+            _hotkeyService.EndRecordingMouseIntercept();
+            RecordingCaptureChangedHandler?.Invoke(false);
             if (item is not null)
             {
                 item.IsRecording = false;
@@ -1127,6 +1239,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var failed = _hotkeyService.Resume(SuspendReason.Recording);
             if (!IsUserPaused)
                 UpdateItemStatusesAfterApply(failed);
+        }
+        else if (transition.State == RecordingState.Recording && !transition.SuspendRecording)
+        {
+            RecordingCaptureChangedHandler?.Invoke(true);
         }
 
         if (!string.IsNullOrWhiteSpace(transition.FeedbackMessage))
@@ -1167,7 +1283,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var rollbackFailed = _hotkeyService.ApplyAll(rollbackDesired);
             UpdateItemStatusesAfterApply(rollbackFailed);
 
-            feedback = Strings.Get("Feedback.HotkeyOsConflict");
+            feedback = newCombo.IsMouseButton
+                ? Strings.Get("Feedback.MouseHookInstallFailed")
+                : Strings.Get("Feedback.HotkeyOsConflict");
             isError = true;
         }
         else
@@ -1471,6 +1589,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        DismissAllOutsideMouseWarnings();
         _recordingTimer.Stop();
         _recordingTimer.Tick -= OnRecordingTimerTick;
         _pathHealthService.PathStatusUpdated -= OnPathStatusUpdated;
@@ -1479,6 +1598,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _launchCoordinator.LaunchSucceeded -= OnLaunchSucceeded;
         _launchCoordinator.LaunchFailed -= OnLaunchFailed;
         _installedAppsService.AppsCacheUpdated -= OnInstalledAppsCacheUpdated;
+        _hotkeyService.RecordingMouseCaptured -= OnRecordingMouseCaptured;
+        _hotkeyService.EndRecordingMouseIntercept();
         Strings.Instance.LanguageChanged -= OnAppLanguageChanged;
     }
 }

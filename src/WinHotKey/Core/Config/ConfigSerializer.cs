@@ -20,10 +20,16 @@ internal partial class AppJsonSerializerContext : JsonSerializerContext
 public sealed record ConfigDeserializeResult(
     AppConfig Config,
     bool IsNewerUnsupportedSchema,
-    bool WasMigrated);
+    bool WasMigrated,
+    string? DetectedMinAppVersion = null);
 
 public static class ConfigSerializer
 {
+    private static readonly IReadOnlyList<IConfigMigration> DefaultMigrations =
+    [
+        new SchemaV1ToV2Migration(),
+    ];
+
     private static readonly AppJsonSerializerContext SerializerContext = CreateContext();
 
     private static AppJsonSerializerContext CreateContext()
@@ -59,25 +65,21 @@ public static class ConfigSerializer
         if (rootNode is not JsonObject rootObj)
             throw new JsonException("설정 JSON 루트는 객체여야 합니다.");
 
-        var schemaVersion = 0;
-        if (rootObj.TryGetPropertyValue("schemaVersion", out var verNode) && verNode is not null)
-        {
-            schemaVersion = verNode.GetValue<int>();
-        }
-        else
-        {
+        if (!TryGetPropertyCaseInsensitive(rootObj, "schemaVersion", out var verNode) || verNode is null)
             throw new JsonException("schemaVersion 필드가 누락되었습니다.");
-        }
 
+        var schemaVersion = verNode.GetValue<int>();
         if (schemaVersion <= 0)
             throw new JsonException($"유효하지 않은 schemaVersion입니다: {schemaVersion}");
 
+        var detectedMinAppVersion = TryExtractStringProperty(rootObj, "minAppVersion");
         var isNewer = schemaVersion > AppConfig.CurrentSchemaVersion;
         var wasMigrated = false;
 
-        if (!isNewer && schemaVersion < AppConfig.CurrentSchemaVersion && migrations is not null)
+        if (!isNewer && schemaVersion < AppConfig.CurrentSchemaVersion)
         {
-            var migrationMap = migrations.ToDictionary(m => m.FromVersion);
+            var effectiveMigrations = migrations ?? DefaultMigrations;
+            var migrationMap = effectiveMigrations.ToDictionary(m => m.FromVersion);
             var currentNode = (JsonNode)rootObj;
             var v = schemaVersion;
             while (v < AppConfig.CurrentSchemaVersion && migrationMap.TryGetValue(v, out var migration))
@@ -89,8 +91,28 @@ public static class ConfigSerializer
             rootNode = currentNode;
         }
 
-        var config = rootNode.Deserialize(SerializerContext.AppConfig)
-            ?? throw new JsonException("AppConfig 역직렬화 결과가 null입니다.");
+        AppConfig config;
+        if (isNewer)
+        {
+            // 상위 스키마 버전의 미래 구조 변경으로 역직렬화가 실패해도 .corrupt 오격리 없이 안전 읽기 전용 모델로 보호
+            try
+            {
+                config = rootNode.Deserialize(SerializerContext.AppConfig)
+                    ?? new AppConfig { SchemaVersion = schemaVersion, MinAppVersion = detectedMinAppVersion };
+            }
+            catch (JsonException)
+            {
+                config = new AppConfig { SchemaVersion = schemaVersion, MinAppVersion = detectedMinAppVersion };
+            }
+
+            config.SchemaVersion = schemaVersion;
+            config.MinAppVersion = detectedMinAppVersion;
+        }
+        else
+        {
+            config = rootNode.Deserialize(SerializerContext.AppConfig)
+                ?? throw new JsonException("AppConfig 역직렬화 결과가 null입니다.");
+        }
 
         config.Settings ??= new AppSettings();
         config.Items ??= [];
@@ -120,6 +142,40 @@ public static class ConfigSerializer
             }
         }
 
-        return new ConfigDeserializeResult(config, isNewer, wasMigrated);
+        return new ConfigDeserializeResult(config, isNewer, wasMigrated, detectedMinAppVersion);
+    }
+
+    private static bool TryGetPropertyCaseInsensitive(JsonObject obj, string name, out JsonNode? value)
+    {
+        if (obj.TryGetPropertyValue(name, out value))
+            return true;
+
+        foreach (var kvp in obj)
+        {
+            if (string.Equals(kvp.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kvp.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static string? TryExtractStringProperty(JsonObject obj, string name)
+    {
+        if (!TryGetPropertyCaseInsensitive(obj, name, out var node) || node is null)
+            return null;
+
+        try
+        {
+            var raw = node.GetValue<string>();
+            return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

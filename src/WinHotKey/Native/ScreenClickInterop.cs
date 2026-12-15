@@ -27,6 +27,9 @@ internal static class ScreenClickInterop
 
     private const uint GA_ROOT = 2;
 
+    private const ushort VK_MBUTTON = 0x04;
+    private const ushort VK_XBUTTON1 = 0x05;
+    private const ushort VK_XBUTTON2 = 0x06;
     private const ushort VK_LSHIFT = 0xA0;
     private const ushort VK_RSHIFT = 0xA1;
     private const ushort VK_LCONTROL = 0xA2;
@@ -39,6 +42,11 @@ internal static class ScreenClickInterop
         VK_LCONTROL, VK_RCONTROL,
         VK_LMENU, VK_RMENU,
         VK_LSHIFT, VK_RSHIFT,
+    ];
+
+    private static readonly ushort[] MouseTriggerButtonVks =
+    [
+        VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2,
     ];
 
     public const uint SWP_NOACTIVATE = 0x0010;
@@ -202,16 +210,17 @@ internal static class ScreenClickInterop
     }
 
     /// <summary>
-    /// 전역 단축키(Ctrl+Alt+키 등) 직후 수식 키가 눌려 있으면 대상 앱이 Ctrl+Click 등으로
-    /// 오인하는 현상을 막기 위해 최대 maxWaitMs 동안 수식 키 해제를 대기하고,
-    /// 여전히 눌려 있는 수식 키에는 논리적 KEYUP을 주입합니다.
+    /// 전역 단축키(Ctrl+Alt+키, v1.3 Ctrl+마우스 뒤로 등) 직후 수식 키 또는 마우스 측면 버튼이
+    /// 눌려 있으면 대상 앱이 Ctrl+Click·드래그로 오인하는 현상을 막기 위해 최대 maxWaitMs 동안
+    /// 물리 해제를 대기하고, 여전히 눌려 있는 키보드 수식 키에는 논리적 KEYUP을 주입합니다.
+    /// (마우스 측면 버튼에는 가상 마우스 업 이벤트를 주입하지 않습니다.)
     /// </summary>
     public static void WaitOrReleaseModifiers(int maxWaitMs = 300)
     {
         var deadline = Environment.TickCount64 + maxWaitMs;
         while (Environment.TickCount64 < deadline)
         {
-            if (!AnyModifierDown())
+            if (!AnyModifierOrMouseSideButtonDown())
                 return;
             Thread.Sleep(10);
         }
@@ -243,13 +252,20 @@ internal static class ScreenClickInterop
         }
     }
 
-    private static bool AnyModifierDown()
+    private static bool AnyModifierOrMouseSideButtonDown()
     {
         foreach (var vk in ModifierVks)
         {
             if ((GetAsyncKeyState(vk) & 0x8000) != 0)
                 return true;
         }
+
+        foreach (var vk in MouseTriggerButtonVks)
+        {
+            if ((GetAsyncKeyState(vk) & 0x8000) != 0)
+                return true;
+        }
+
         return false;
     }
 

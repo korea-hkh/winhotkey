@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
@@ -62,6 +63,11 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShortcutDisplayText))]
     private string? _recordingPreviewText;
 
+    // v1.3: 녹화 중 창 바깥 마우스 측면 버튼 시도 경고 (IsConflict와 분리해 ⚠/재시도 오노출 방지)
+    [ObservableProperty]
+    private bool _isOutsideMouseWarning;
+
+    private DispatcherTimer? _outsideMouseWarningTimer;
     private bool _suppressEnabledCallback;
 
     public HotkeyItemViewModel(
@@ -163,7 +169,10 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
             if (!IsSupportedType)
                 return Strings.Get("Recorder.Tooltip.Unsupported");
             if (IsConflict)
-                return Strings.Get("Recorder.Tooltip.Conflict");
+            {
+                var isMouse = Model.ToKeyCombination()?.IsMouseButton == true;
+                return Strings.Get(isMouse ? "Recorder.Tooltip.MouseConflict" : "Recorder.Tooltip.Conflict");
+            }
             if (IsNoHotkey)
                 return Strings.Get("Recorder.Tooltip.NoHotkey");
             return Strings.Get("Recorder.Tooltip.Assigned");
@@ -204,6 +213,25 @@ public sealed partial class HotkeyItemViewModel : ObservableObject
         OnPropertyChanged(nameof(ItemSubtitle));
         OnPropertyChanged(nameof(NameAreaTooltip));
         OnPropertyChanged(nameof(AutomationItemName));
+    }
+
+    public void ShowOutsideMouseWarning()
+    {
+        IsOutsideMouseWarning = true;
+        if (_outsideMouseWarningTimer is null)
+        {
+            _outsideMouseWarningTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _outsideMouseWarningTimer.Tick += (_, _) => DismissOutsideMouseWarning();
+        }
+        _outsideMouseWarningTimer.Stop();
+        _outsideMouseWarningTimer.Start();
+    }
+
+    public void DismissOutsideMouseWarning()
+    {
+        _outsideMouseWarningTimer?.Stop();
+        if (IsOutsideMouseWarning)
+            IsOutsideMouseWarning = false;
     }
 
     public void RefreshShortcutDisplay()

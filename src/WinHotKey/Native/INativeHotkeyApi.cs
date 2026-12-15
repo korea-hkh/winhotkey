@@ -6,6 +6,7 @@ public interface INativeHotkeyApi : IDisposable
 {
     event Action<int>? HotkeyMessageReceived;
     event Action? VolumeDeviceChanged;
+    event Action? SystemResumedOrUnlocked;
 
     bool RegisterHotKey(int id, uint fsModifiers, uint vk, out int win32Error);
     bool UnregisterHotKey(int id);

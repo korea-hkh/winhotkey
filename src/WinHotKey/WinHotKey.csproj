@@ -13,10 +13,10 @@
     <AssemblyName>WinHotKey</AssemblyName>
     <RootNamespace>WinHotKey</RootNamespace>
     <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Authors>WinHotKey</Authors>
     <Product>WinHotKey</Product>
-    <Description>Windows 전역 폴더 단축키 런처</Description>
+    <Description>Windows 전역 폴더·앱·URL·화면 클릭 단축키 런처</Description>
   </PropertyGroup>
 
   <ItemGroup>

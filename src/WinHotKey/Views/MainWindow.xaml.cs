@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 using WinHotKey.Core;
@@ -11,6 +12,7 @@ using WinHotKey.Core.Localization;
 using WinHotKey.Native;
 using WinHotKey.Services;
 using WinHotKey.ViewModels;
+using WinHotKey.Views.Controls;
 
 namespace WinHotKey.Views;
 
@@ -43,6 +45,7 @@ public partial class MainWindow : Window
         _viewModel.ChooseImportModeHandler = ShowChooseImportModeDialog;
         _viewModel.ConfirmWarningDialogHandler = ShowConfirmWarningDialog;
         _viewModel.ScrollToItemHandler = item => ItemsListBox.ScrollIntoView(item);
+        _viewModel.RecordingCaptureChangedHandler = OnRecordingCaptureChanged;
 
         // 톱니바퀴 버튼 오른쪽 끝에 맞춰 바로 위에 팝업 표시 (MenuDropAlignment 무관)
         SettingsMenuPopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
@@ -421,9 +424,61 @@ public partial class MainWindow : Window
         return result == MessageBoxResult.Yes;
     }
 
+    private void OnRecordingCaptureChanged(bool shouldCapture)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (shouldCapture && IsVisible && _viewModel.IsRecordingActive && hwnd != nint.Zero)
+            _viewModel.SetRecordingMouseIntercept(true, hwnd);
+        else
+            _viewModel.SetRecordingMouseIntercept(false, nint.Zero);
+    }
+
+    private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // 녹화 중이 아닐 때 창 어디든 클릭하면 외부 마우스 시도 경고 팝업 즉시 닫기
+        if (!_viewModel.IsRecordingActive)
+        {
+            _viewModel.DismissAllOutsideMouseWarnings();
+            return;
+        }
+
+        // 마우스 측면·휠 버튼은 WH_MOUSE_LL 녹화 가로채기 모드에서 Down+Up 쌍으로 흡수·처리됨
+        if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2 or MouseButton.Middle)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // 일반 좌/우클릭: 현재 녹화 중인 단축키 칸 내부 좌클릭만 유지, 그 외 영역은 첫 클릭 소비 후 조용히 취소
+        if (e.ChangedButton == MouseButton.Left && IsPointInsideRecordingRecorderBox(e.GetPosition(this)))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        e.Handled = true;
+        _viewModel.CancelActiveRecordingIfAny();
+    }
+
+    private bool IsPointInsideRecordingRecorderBox(Point windowPoint)
+    {
+        if (VisualTreeHelper.HitTest(this, windowPoint)?.VisualHit is not DependencyObject hit)
+            return false;
+
+        var current = hit;
+        while (current is not null)
+        {
+            if (current is HotkeyRecorderBox { DataContext: HotkeyItemViewModel { IsRecording: true } })
+                return true;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         PersistCurrentWindowBounds();
+        _viewModel.SetRecordingMouseIntercept(false, nint.Zero);
 
         if (_allowClose)
             return;
