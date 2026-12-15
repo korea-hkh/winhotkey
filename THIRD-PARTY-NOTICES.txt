@@ -1,0 +1,57 @@
+WinHotKey — Third-Party Software Notices and Licenses
+======================================================
+
+WinHotKey is distributed under the MIT License (see LICENSE.txt).
+The compiled binary distributions (Portable ZIP and Windows Installer) include
+or rely on the following third-party open-source and redistributable components.
+
+------------------------------------------------------------------------------
+1. .NET Runtime & .NET Windows Desktop Runtime (WPF / Windows Forms)
+------------------------------------------------------------------------------
+Project:   https://github.com/dotnet/runtime
+           https://github.com/dotnet/wpf
+           https://github.com/dotnet/winforms
+Copyright: Copyright (c) .NET Foundation and Contributors
+License:   MIT License
+
+Note: Self-contained Windows distributions also include Microsoft Visual C++
+Runtime redistributable libraries (e.g., vcruntime140_cor3.dll,
+D3DCompiler_47_cor3.dll) as provided by the .NET SDK for application
+redistribution under Microsoft .NET Library / Redistributable terms.
+
+------------------------------------------------------------------------------
+2. CommunityToolkit.Mvvm
+------------------------------------------------------------------------------
+Project:   https://github.com/CommunityToolkit/dotnet
+Copyright: Copyright (c) .NET Foundation and Contributors
+License:   MIT License
+
+------------------------------------------------------------------------------
+3. Inno Setup (Windows Installer Distribution Only)
+------------------------------------------------------------------------------
+Project:   https://jrsoftware.org/isinfo.php
+Copyright: Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+           Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+License:   Inno Setup License (permissive license allowing free and commercial
+           redistribution of compiled installers)
+
+------------------------------------------------------------------------------
+MIT License Text (Applies to components 1 and 2 above)
+------------------------------------------------------------------------------
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

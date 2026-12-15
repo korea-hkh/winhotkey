@@ -69,6 +69,7 @@ try {
 
     Copy-Item (Join-Path $RepoRoot "README.txt") $StageDir -Force
     Copy-Item (Join-Path $RepoRoot "LICENSE.txt") $StageDir -Force
+    Copy-Item (Join-Path $RepoRoot "THIRD-PARTY-NOTICES.txt") $StageDir -Force
 
     New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
 
