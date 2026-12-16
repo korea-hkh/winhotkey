@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.12 (v1.3.4 `F-22` PRD↔TRD 최종 교차 점검 반영)** |
-| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (확정 계획: Microsoft Store 전용 MSIX · 앱 내 후원 버튼 제거)** |
+| 문서 버전 | **Rev 1.13 (v1.3.4 `F-22` 구현·로컬 실기 검증 완료 현행화)** |
+| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (구현·로컬 실기 검증 완료: Microsoft Store 전용 MSIX, WACK·제출 대기)** |
 | 작성일 | 2026-12-16 |
-| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.20) |
+| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.21) |
 
 > [!NOTE]
 > 이 문서는 PRD의 요구사항을 **어떻게** 구현할지 정의합니다. 요구사항 ID(F-xx)는 [PRD.md](./PRD.md)를 따릅니다. PRD와 이 문서가 충돌하면 **PRD가 우선**이며, 이 문서는 구현 중 실측 결과에 따라 갱신합니다.
@@ -306,13 +306,13 @@ hotkey/
 │   │   ├── MainViewModel.cs                # + (v1.3.4) 후원 커맨드 제거, Store 배지, OpenStartupSettingsCommand, 창 복귀 비동기 동기화
 │   │   └── HotkeyItemViewModel.cs
 │   └── Views/
-│       ├── MainWindow.xaml(.cs)            # + (v1.3.4) 후원 버튼/스타일 제거, [시작 앱 설정 열기] 버튼 추가
+│       ├── MainWindow.xaml(.cs)            # + (v1.3.4) 후원 버튼/스타일 제거, 시작 앱 설정 확인 팝업 연결
 │       ├── EditItemDialog.xaml(.cs)        # 폴더·앱·URL 편집/URL 추가 창
 │       ├── EditClickItemDialog.xaml(.cs)   # F-16 클릭 항목 편집 창
 │       ├── OsdOverlayWindow.xaml(.cs)      # F-13 상단 OSD 배너
 │       ├── ScreenPickerOverlayWindow.xaml(.cs) # F-16 모니터별 십자선 피커 오버레이
 │       └── Controls/HotkeyRecorderBox.xaml(.cs) # + (v1.3) 창 바깥 시도 시 붉은 강조 + 상단 팝업
-└── tests/WinHotKey.Tests/                  # 현행 15개 파일 217개 케이스 + (v1.3.4 예정) MsixAndStoreComplianceTests
+└── tests/WinHotKey.Tests/                  # 현행 16개 파일 235개 케이스 (MsixAndStoreComplianceTests 포함)
 ```
 
 ### 3.5 시작 및 종료 순서
@@ -821,8 +821,8 @@ public enum StartupNoticeKind
 {
     None,
     DisabledByTaskManager,    // 비패키지 StartupApproved 홀수 바이트
-    DisabledByUserInSettings, // MSIX StartupTaskState.DisabledByUser (+ [시작 앱 설정 열기] 버튼 표시)
-    DisabledByPolicy,         // MSIX StartupTaskState.DisabledByPolicy (버튼 미표시)
+    DisabledByUserInSettings, // MSIX StartupTaskState.DisabledByUser (체크 클릭 시 설정 열기 확인 팝업)
+    DisabledByPolicy,         // MSIX StartupTaskState.DisabledByPolicy (조직 정책 차단)
     EnabledByPolicy,          // MSIX StartupTaskState.EnabledByPolicy (조직 정책 강제 활성)
 }
 
@@ -874,17 +874,17 @@ public interface IStartupService
 - `#if MSIX_PACKAGED`로 컴파일되며, `PackageIdentityInterop.IsPackaged == true`일 때만 `App.xaml.cs`에서 생성한다.
 - 대상 TaskId: `"WinHotKeyStartupTask"` (`Package.appxmanifest` `<uap5:StartupTask TaskId="WinHotKeyStartupTask" Enabled="false" ... />` 선언 — Opt-in).
 - **순수 상태 매핑 (`Core/StartupTaskMapper.cs` — WinRT 비의존 단위 테스트 대상)**:
-  | `MsixStartupState` (`StartupTaskState`) | 체크박스(`IsChecked`) | `NoticeKind` | `[시작 앱 설정 열기]` 버튼 | 정책 잠금(`IsPolicyLocked`) | 체크 클릭 시 동작 |
+  | `MsixStartupState` (`StartupTaskState`) | 체크박스(`IsChecked`) | `NoticeKind` | 설정 창 열기 안내(`ShowOpenSettingsButton`) | 정책 잠금(`IsPolicyLocked`) | 체크 클릭 시 동작 |
   | :--- | :---: | :--- | :---: | :---: | :--- |
-  | `Enabled` | `true` | `None` | 미표시 | `false` | `task.Disable()` → `Disabled` |
-  | `EnabledByPolicy` | `true` | `EnabledByPolicy` | 미표시 | **`true`** | 체크박스 비활성화(조직 정책 강제 안내) |
-  | `Disabled` | `false` | `None` | 미표시 | `false` | `await task.RequestEnableAsync()` → 결과 상태 재매핑 |
-  | `DisabledByUser` | `false` | `DisabledByUserInSettings` | **표시** | `false` | `await task.RequestEnableAsync()` 시도 → `DisabledByUser` 반환 시 체크를 `false`로 복원 + 안내 문구·`[시작 앱 설정 열기]` 버튼 유지 + 인라인 피드백 |
-  | `DisabledByPolicy` | `false` | `DisabledByPolicy` | 미표시 | **`true`** | 체크박스 비활성화(조직 정책 차단 안내) |
+  | `Enabled` | `true` | `None` | `false` | `false` | `task.Disable()` → `Disabled` |
+  | `EnabledByPolicy` | `true` | `EnabledByPolicy` | `false` | **`true`** | 체크박스 비활성화(조직 정책 강제 안내) |
+  | `Disabled` | `false` | `None` | `false` | `false` | `await task.RequestEnableAsync()` → 결과 상태 재매핑 |
+  | `DisabledByUser` | `false` | `DisabledByUserInSettings` | **`true`** | `false` | `await task.RequestEnableAsync()` 시도 → `DisabledByUser` 반환 시 체크를 `false`로 복원 + **확인 팝업(`예` → `ms-settings:startupapps` 바로 열기)** + 하단 안내 표시 |
+  | `DisabledByPolicy` | `false` | `DisabledByPolicy` | `false` | **`true`** | 체크박스 비활성화(조직 정책 차단 안내) |
 - **MSIX 환경 특화 규칙**:
   - 설치 경로가 OS 관리 영역(`WindowsApps`) 고정이므로 `HasStartupPathMismatch`는 항상 `false`, `UpdateToCurrentPath()`는 No-op.
   - **`F-20` 설정 초기화 (`DisableIfOwnedByCurrentPathAsync`)**: `StartupTask.GetAsync("WinHotKeyStartupTask")` → `Enabled` 상태일 때만 `task.Disable()` 호출(별도로 설치된 비패키지 복사본의 `HKCU\...\Run`은 절대 건드리지 않음).
-  - **`OnWindowActivated` 비동기 자동 동기화**: 사용자가 `[시작 앱 설정 열기]`(`ms-settings:startupapps`)로 Windows 설정에서 시작 앱을 켜거나 끈 뒤 메인 창으로 돌아오면, 단일 비행 + 최소 500ms 스로틀 백그라운드 `RefreshStatusAsync()`를 호출해 체크박스·안내 문구·`[시작 앱 설정 열기]` 버튼·`config.startAtLogin`을 즉시 최신화한다(`_isUpdatingStartAtLogin` 또는 `_isResettingSettings` 진행 중에는 충돌 방지를 위해 건너뜀; 비패키지 모드에서는 `HasStartupPathMismatch` 배너를 덮어쓰지 않고 `DisabledByTaskManager`만 갱신).
+  - **`OnWindowActivated` 비동기 자동 동기화**: 사용자가 Windows `시작 프로그램 > 시작 앱` 설정(`ms-settings:startupapps`)에서 시작 앱을 켜거나 끈 뒤 메인 창으로 돌아오면, 단일 비행 + 최소 500ms 스로틀 백그라운드 `RefreshStatusAsync()`를 호출해 체크박스·좌측 안내 문구·하단 시작 앱 피드백·`config.startAtLogin`을 즉시 최신화·정리한다(`_isUpdatingStartAtLogin` 또는 `_isResettingSettings` 진행 중에는 충돌 방지를 위해 건너뜀; 비패키지 모드에서는 `HasStartupPathMismatch` 배너를 덮어쓰지 않고 `DisabledByTaskManager`만 갱신).
 
 ### 8.3 트레이 (`TrayIconService`)
 - `NotifyIcon` + 기본 `ContextMenuStrip` (PRD §5.1에 따라 표준 Windows 메뉴 스타일 사용).
@@ -909,7 +909,7 @@ public interface IStartupService
   - **추후 재도입 기술 과제 (PRD §3.7 연동)**: ① Windows 11 탐색기가 `ShellExecute("open")`에서 기존 창을 자체 재사용하는 동작 우회(`explorer.exe /n` 분리 + 서드파티 파일 관리자 호환), ② `.lnk` 바로가기 대상 `.exe` 해석을 `FocusOrToggleAppStrategy`에 일원화, ③ 단일 인스턴스 앱 중복 실행 불가 안내.
 - **(v1.3.2) 런타임 버전 단일 출처화**: `MainViewModel.AppVersionText`와 `App.xaml.cs` 시작 로그의 버전 문자열을 수동 하드코딩 대신 어셈블리 메타데이터(`Assembly.GetExecutingAssembly().GetName().Version`, `major.minor.build`)에서 자동 추출해 `.csproj` `<Version>`과의 드리프트를 방지한다.
 - **(v1.3.3) URL 항목 1줄 표시 + 전체 URL 줄바꿈 툴팁**: `ItemsListBox`의 `ItemSubtitle`에 `TextWrapping="NoWrap"` + `TextTrimming="CharacterEllipsis"`를 적용해 긴 URL이 여러 줄로 늘어지지 않도록 고정하고, `ItemsListBox.Resources`의 `ToolTip` 스타일(`MaxWidth="480"`, `TextWrapping="Wrap"`)과 `InitialShowDelay="250"`·`ShowDuration="15000"`으로 호버 시 전체 URL을 깔끔하게 표시한다.
-- **(v1.3.4 `F-22`) 앱 내 외부 후원 버튼 완전 제거 · `스토어 모드` 배지 · `[시작 앱 설정 열기]` UI**:
+- **(v1.3.4 `F-22`) 앱 내 외부 후원 버튼 완전 제거 · `스토어 모드` 배지 · 시작 앱 설정 확인 팝업 UX**:
   - **후원 UI 완전 제거 (`Q-9`)**: `MainWindow.xaml`의 `KofiPopupButtonStyle` 리소스 및 `SettingsMenuPopup` 하단 구분선·Ko-fi 버튼, `MainWindow.xaml.cs`의 `OnOpenSponsorFromPopupClick`, `MainViewModel.cs`의 `SponsorUrl`·`OpenSponsorPageCommand`, `Strings.cs`의 `SettingsPopup.Sponsor*`·`Feedback.SponsorOpenFailed` 키를 모두 삭제한다(앱 바이너리 내 외부 후원 링크·결제 유도 UI 0개).
   - **`스토어 모드` 배지**: `StorageMode.Store`일 때 좌측 사이드바 배지에 `Storage.Store`(`"스토어 모드"` / `"Store Mode"`)를 표시하고 `ShowCloudSyncNotice`와 `HasStartupPathMismatch`는 표시하지 않는다.
   - **자동 실행 상태 안내 + 확인 팝업 직행 UX (최소 창 `640×420` 사이드바 간결 유지)**: 좌측 사이드바 `로그인 시 자동 실행` 체크박스의 `IsEnabled`를 `CanToggleStartAtLogin` (`CanEdit && !IsUpdatingStartAtLogin && !IsStartupPolicyLocked`)에 바인딩해 비동기 `RequestEnableAsync` 중복 클릭 레이스와 정책 잠금 상태를 안전하게 처리한다. 사이드바 하단에는 별도 버튼을 추가하지 않고 `StartupNoticeText`(3줄 이내 간결 문구)만 표시해 깔끔한 레이아웃을 유지하며, `DisabledByUser` 상태에서 체크박스를 클릭하면 확인 팝업(`ConfirmOpenStartupSettingsHandler`, `예`/`아니오`, 기본 `예`)을 띄워 승인 시 `OpenStartupSettingsCommand`(`Task.Run` 백그라운드에서 공식 `ms-settings:startupapps` 실행)로 Windows `시작 프로그램 > 시작 앱` 설정 창을 바로 연다. Windows 설정에서 복구 후 창으로 돌아와 `NoticeKind == None`이 되면 시작 앱 관련 하단 `InlineFeedback`도 자동으로 지워진다.
@@ -1070,8 +1070,8 @@ internal static class PackageIdentityInterop
           return false;
       try
       {
-          var args = Windows.ApplicationModel.AppInstance.GetActivatedEventArgs();
-          return args?.Kind == Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
+          var args = global::Windows.ApplicationModel.AppInstance.GetActivatedEventArgs();
+          return args?.Kind == global::Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
       }
       catch
       {
@@ -1087,7 +1087,7 @@ internal static class PackageIdentityInterop
 #### 3) `MainViewModel` 비동기 자동 실행 토글 & 창 복귀 자동 동기화
 - **`ToggleStartAtLoginAsync(bool requestedValue)` (`try / catch / finally` 복원 보장)**:
   - `IsUpdatingStartAtLogin = true` 설정(`CanToggleStartAtLogin` 비활성화로 연타 레이스 차단) → `try` 블록에서 `await _startupService.SetEnabledAsync(requestedValue)` 백그라운드 실행.
-  - 정상 완료 시 반환된 `StartupToggleResult`로 UI 스레드에서 `_suppressStartAtLoginCallback = true` 보호 하에 `StartAtLogin = result.EffectiveEnabled` 확정, `StartupNoticeKind`·`ShowOpenStartupSettingsButton`·`IsStartupPolicyLocked` 갱신, `_config.Settings.StartAtLogin = result.EffectiveEnabled` 저장. `result.WasBlockedByUserOrPolicy == true`이면 체크가 원래 상태로 되돌려지고 인라인 피드백(`Feedback.StartupDisabledByUser` 또는 `Feedback.StartupDisabledByPolicy`)을 표시한다.
+  - 정상 완료 시 반환된 `StartupToggleResult`로 UI 스레드에서 `_suppressStartAtLoginCallback = true` 보호 하에 `StartAtLogin = result.EffectiveEnabled` 확정, `StartupNoticeKind`·`ShowOpenStartupSettingsButton`·`IsStartupPolicyLocked` 갱신, `_config.Settings.StartAtLogin = result.EffectiveEnabled` 저장. `result.WasBlockedByUserOrPolicy == true`이면 체크가 원래 상태로 되돌려지고 인라인 피드백(`Feedback.StartupDisabledByUser` 또는 `Feedback.StartupDisabledByPolicy`)을 표시하며, `NoticeKind == StartupNoticeKind.DisabledByUserInSettings`인 경우 확인 팝업(`ConfirmOpenStartupSettingsHandler`)을 띄워 승인 시 `OpenStartupSettingsCommand`를 호출한다.
   - **`catch` 예외 처리**: OS/WinRT 오류 발생 시 `_suppressStartAtLoginCallback = true` 보호 하에 `StartAtLogin = !requestedValue`로 체크박스를 원래 값으로 되돌리고 경고 로그(`startup.toggle_failed`) 및 인라인 오류(`Feedback.StartupToggleFailed`)를 표시한다.
   - **`finally` 해제 보장**: 성공·실패·예외와 무관하게 반드시 `IsUpdatingStartAtLogin = false`를 복원해 체크박스가 영구 비활성화되지 않도록 보장한다.
 - **`RefreshStartupStateAsync()` (`OnWindowActivated` 연동)**:
@@ -1218,7 +1218,7 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
 #### 3) Microsoft Store 필수 시각 자산 (`packaging/msix/Assets/`, `scripts/generate-msix-assets.ps1`)
 자체 제작 폴더+번개 엠블럼(`#1890F0 → #005AB4` 둥근 배지 + 흰색 폴더 + 파란 번개)을 벡터 기반으로 고해상도 PNG 일괄 생성한다.
 > [!IMPORTANT]
-> **`PRI175` 중복 리소스 오류 방지 규칙**: `Assets\` 폴더에는 반드시 배율·크기 수식자가 붙은 파일(`*.scale-*.png`, `*.targetsize-*.png`, `*.altform-unplated_targetsize-*.png`)만 생성·배치하고, **무접미사 기본 파일(`StoreLogo.png` 등)을 중복 배치하지 않는다.** (`AppxManifest.xml`이 논리 경로 `Assets\StoreLogo.png`를 가리키고 `makepri.exe`가 `resources.pri`로 수식 파일들을 매핑한다.)
+> **`PRI175` 중복 리소스 오류 방지 규칙**: `Assets\` 폴더에는 반드시 배율·크기 수식자가 붙은 파일(`*.scale-*.png`, `*.targetsize-*.png`, `*.altform-unplated_targetsize-*.png`, `*.altform-lightunplated_targetsize-*.png`)만 생성·배치하고, **무접미사 기본 파일(`StoreLogo.png` 등)을 중복 배치하지 않는다.** (`AppxManifest.xml`이 논리 경로 `Assets\StoreLogo.png`를 가리키고 `makepri.exe`가 `resources.pri`로 수식 파일들을 매핑한다.)
 | 자산 베이스명 | 생성 변형 | 용도 |
 | :--- | :--- | :--- |
 | `StoreLogo` | `scale-100` (50px), `scale-125` (63px), `scale-150` (75px), `scale-200` (100px), `scale-400` (200px) | Store 목록·설치 창 로고 |
@@ -1241,9 +1241,9 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
    - MSIX 컨테이너 자체가 ZIP 기반 압축 및 블록 맵 무결성을 제공하므로 `PublishSingleFile=false`가 이중 압축 방지·WACK 바이너리 검사 친화성·업데이트 델타 효율 면에서 정석이다.
    - `portable.flag`와 **`README.txt`(GitHub용 포터블 안내 및 Ko-fi 후원 링크 포함)는 의도적으로 스테이징에서 제외**한다.
    - `LICENSE.txt`·`THIRD-PARTY-NOTICES.txt`·`PRIVACY.md`·`Assets\*.png` 및 템플릿에서 치환한 **`AppxManifest.xml`**을 **`makepri.exe` 실행 전에** 스테이징 루트에 배치한다.
-3. **리소스 인덱스(`resources.pri`) 생성**:
+3. **단일 통합 리소스 인덱스(`resources.pri`) 생성**:
    - `makepri.exe createconfig /cf $priConfig /dq lang-ko-KR_scale-100 /pv 10.0.0 /o`
-   - `makepri.exe new /pr $stagingDir /cf $priConfig /mn $stagingDir\AppxManifest.xml /of $stagingDir\resources.pri /o`
+   - 단독 `.msix`에서 `resources.scale-*.pri` 분할을 방지하기 위해 `$priConfig`의 `<packaging>/<autoResourcePackage>` 노드를 제거한 뒤 `makepri.exe new /pr $stagingDir /cf $priConfig /mn $stagingDir\AppxManifest.xml /of $stagingDir\resources.pri /o`를 실행해 35종 아이콘을 단일 `resources.pri`로 통합한다.
    - 생성 후 임시 `$priConfig` 파일은 스테이징 폴더 밖(또는 삭제)으로 정리한다.
 4. **MSIX 패키징**: `makeappx.exe pack /d $stagingDir /p $outputMsix /o`:
    - **스토어 제출용(기본값)**: `dist/WinHotKey-1.3.4-x64.msix` (**미서명** 출력 — Partner Center 업로드 후 Microsoft가 공식 서명). 파라미터 `-IdentityName`, `-Publisher`, `-DisplayName`, `-PublisherDisplayName`으로 Partner Center 값 주입.
@@ -1265,7 +1265,7 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
 | 유휴 CPU ≤ 0.5% | `typeperf "\Process(WinHotKey)\% Processor Time" -si 1 -sc 600` 평균 ÷ 논리 코어 수 | 10분 |
 | **(v1.3)** 마우스 훅 1000Hz 고속 이동 | 마우스 항목 1개 이상 활성 상태에서 1000Hz 마우스 연속 고속 이동 30초간 `typeperf` CPU 증가(≤ 1%) 및 `파일 열기` 모달 중 커서 끊김 0회 확인 (`T-31`) | 30초 × 3회 |
 | 시작 ≤ 1.5s | `Process.StartTime` → `startup.complete` 로그 시각 (Release, 로컬 폴더, 콜드 1회 + 웜 9회) | 10회 |
-| 배포 크기 (확정) | 릴리스 빌드별 ZIP(≤ 75MB) · 압축 해제 폴더(≤ 175MB) · `Setup.exe`(≤ 60MB) 비회귀(`0 MB` 증가) 및 **(v1.3.4)** `MSIX`(≤ 90MB, 실측 후 확정) 크기 확인 (`Q-2` 확정) | 릴리스별 1회 |
+| 배포 크기 (확정) | 릴리스 빌드별 ZIP(≤ 75MB) · 압축 해제 폴더(≤ 175MB) · `Setup.exe`(≤ 60MB) 비회귀(`0 MB` 증가) 및 **(v1.3.4)** `MSIX`(≤ 90MB, **실측 81.58 MB**) 크기 확인 (`Q-2` 확정) | 릴리스별 1회 |
 
 측정 결과는 `docs/perf-v1.0.md`에 기록한다.
 
@@ -1334,7 +1334,7 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
 | T-36 | **(v1.3.2)** 창을 최대화·크게 늘리고 영어로 전환한 뒤 `⚙ → 설정 초기화...` 실행(취소 → 승인) + 별도 설치본 자동 실행 공존 확인 | `아니오` 기본 선택, 승인 시 모든 항목·전역 단축키/마우스 훅 해제·옵션 초기화·창이 즉시 Normal 740×490 중앙 복원(재실행 후 유지), 영어 UI 유지, 타 경로 설치본의 `Run`은 보호 |
 | T-37 | **(v1.3.2 `F-21` 이력)** 표준 타이틀 바 Snap Layouts · 트레이 우클릭 메뉴(3항목) · 좌측 사이드바(옵션 2개) · `⚙` 팝업 정리 확인 *(후원 버튼 제거 검증은 v1.3.4 `T-38`로 이관)* | Snap Layouts 정상, 트레이 우클릭에 항목 목록 미노출(3항목만 표시) |
 | T-38 | **(v1.3.4 `F-22`)** MSIX 사이드로드 실행 후 `⚙` 팝업 및 전체 UI 확인 + 항목 추가·재시작 저장 복원 | 외부 후원 버튼·결제 링크 0개, 좌측 배지 `스토어 모드`/`Store Mode` 표시(동기화 안내·경로 불일치 배너 미표시), MSIX 가상화 `%APPDATA%\WinHotKey\config.json` 정상 저장·복원 |
-| T-39 | **(v1.3.4 `F-22`)** MSIX `StartupTask` 로그인 자동 시작 + Windows 설정에서 시작 앱 끔(`DisabledByUser`) → 체크 클릭 → `[시작 앱 설정 열기]`에서 다시 켬 → 창 복귀 + `F-20` 설정 초기화 | 로그인 시 창 없이 트레이 조용히 시작(`ActivationKind.StartupTask`), `DisabledByUser` 체크 클릭 시 체크 복원·안내·`[시작 앱 설정 열기]` 버튼 표시, Windows 설정에서 켠 뒤 메인 창 복귀 시 체크박스 자동 갱신·안내 사라짐, `F-20` 초기화 시 `StartupTask.Disable()` 적용(타 비패키지 `Run` 무영향) |
+| T-39 | **(v1.3.4 `F-22`)** MSIX `StartupTask` 로그인 자동 시작 + Windows 설정에서 시작 앱 끔(`DisabledByUser`) → 체크 클릭 → 확인 팝업(`예`)으로 `시작 프로그램 > 시작 앱` 열림 → 다시 켠 뒤 창 복귀 + `F-20` 설정 초기화 | 로그인 시 창 없이 트레이 조용히 시작(`ActivationKind.StartupTask`), `DisabledByUser` 체크 클릭 시 체크 복원·확인 팝업(`예` → `ms-settings:startupapps` 바로 열림), Windows 설정에서 다시 켠 뒤 메인 창 복귀 시 체크박스 자동 갱신·좌측 안내 및 하단 피드백 자동 정리, `F-20` 초기화 시 `StartupTask.Disable()` 적용(타 비패키지 `Run` 무영향) |
 | T-40 | **(v1.3.4 `F-22`)** MSIX `runFullTrust` 환경에서 중복 실행(단일 인스턴스), 전역 키보드·마우스 측면·휠 단축키(`F-17`), 화면 클릭(`F-16`) 실동작 | 중복 실행 시 기존 창 포커스(`SingleInstanceService`), 전역 키보드·마우스 단축키 및 `SendInput` 화면 클릭이 비패키지와 동일하게 정상 동작 |
 | T-41 | **(v1.3.4 `F-22`)** 로컬 사이드로드 설치·제거(가상화 데이터 정리) + WACK(`appcert.exe`) 인증 검사 + 기존 포터블·`Setup.exe` 비회귀·크기 확인 | MSIX 제거 시 가상화 설정·로그 OS 자동 정리, WACK 핵심 테스트 통과, `WinHotKey-1.3.4-x64.msix` ≤ 90MB, 비패키지 빌드 테스트 전수 통과 및 용량 증가 `0 MB` 확인 |
 
@@ -1357,7 +1357,7 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
 | **R-9** | **(v1.3)** `WH_MOUSE_LL` 훅 타임아웃·커서 버벅임 (모달·1000Hz 마우스·절전 복귀) | T-31 실측 | UI 스레드 완전 분리(`DedicatedMouseHookThread`) + 절전/잠금 복귀 시 훅 자가 재설치 |
 | **R-10** | **(v1.3)** 녹화 가로채기 훅이 경고 모달 또는 창 닫기 조작을 방해 | T-27 + `PendingConfirm` 실측 | ✅ `WH_MOUSE_LL` 녹화 가로채기로 전환 + `PendingConfirm`·모든 이탈 경로에서 즉시 `EndRecordingMouseIntercept()` 강제 |
 | **R-11** | **(v1.3.2)** `ListBox` 드래그 순서 변경과 더블클릭·다중 선택·외부 파일 드롭 간 이벤트 충돌 | T-33 + T-34 실측 | ✅ 내부 전용 포맷 분리 + ≥ 6px 드래그 임계값 + 대화형 자식 컨트롤 제외 + `Run` 등 `ContentElement` 안전 탐색 |
-| **R-12** | **(v1.3.4)** MSIX `runFullTrust` 컨테이너에서 `SingleInstanceService` Mutex/Named Pipe ACL · `WH_MOUSE_LL` · `SendInput` 동작 제약 | T-40 로컬 사이드로드 실측 | Named Pipe `CurrentUserOnly` 폴백 점검 및 `Package.appxmanifest` 권한 재확인 |
+| **R-12** | **(v1.3.4)** MSIX `runFullTrust` 컨테이너에서 `SingleInstanceService` Mutex/Named Pipe ACL · `WH_MOUSE_LL` · `SendInput` 동작 제약 | T-40 로컬 사이드로드 실측 | ✅ 로컬 사이드로드 실기 확인 완료 (`T-40` 정상 동작) |
 | **R-13** | **(v1.3.4)** Microsoft Store 심사 시 `runFullTrust`·`WH_MOUSE_LL`·`F-16` 1회 클릭 소명 요구 또는 `WinHotKey` 앱 이름 선점 | `docs/store-submission.md` 사전 준비 + Partner Center 제출 심사 | 비연사 1회 클릭·훅 자동 해제·무통신·MIT 공개 저장소 근거로 소명; 앱 이름 선점 시 `WinHotKey Launcher` 등 대체 표시명 주입(`Package.appxmanifest.template`) |
 
 ---
@@ -1377,4 +1377,5 @@ Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 �
 | 1.9 | 2026-12-16 | **v1.3.2 실기 피드백 반영 ([PRD.md](./PRD.md) Rev 1.15 동기화)**: ① §8.3 트레이 우클릭 메뉴에서 `빠른 열기` 항목 목록 제거(3항목 단순화) ② §8.4 `새 창 중복 허용` UI(사이드바·`EditItemDialog`) 제거 및 추후 `explorer.exe /n`·`.lnk` 해석 보강 후 재도입 맥락 기록 ③ §8.4 `F-21` `⚙` 설정 팝업 하단 Ko-fi 버튼 정중앙 고대비 검은 글씨(`#111111`) 확정 및 `T-33`·`T-37` 갱신 |
 | 1.10 | 2026-12-16 | **v1.3.3 URL 항목 1줄 말줄임 + 전체 URL 줄바꿈 툴팁 반영 ([PRD.md](./PRD.md) Rev 1.16 동기화)** 및 `<Version>1.3.3</Version>` 갱신 |
 | 1.11 | 2026-12-16 | **v1.3.4 `F-22` Microsoft Store 전용 MSIX 공식 배포판 · 앱 내 후원 버튼 제거 기술 설계 반영 ([PRD.md](./PRD.md) Rev 1.19 동기화)**: ① §2·§2.1 조건부 `<IsMsixBuild>` (`net10.0-windows` 기본 유지 / MSIX 시 `net10.0-windows10.0.19041.0` + `MSIX_PACKAGED`, 기존 배포 크기 증가 `0 MB`) ② §3.4·§3.5·§7.1·§8.8 `PackageIdentityInterop`(`GetCurrentPackageFullName`, Zero WinRT)·`StorageMode.Store`·`ActivationKind.StartupTask` 조용한 트레이 시작 ③ §8.2·§8.4·§8.8 비동기 `IStartupService` 추상화 + `MsixStartupService` + 순수 `Core/StartupTaskMapper.cs`(5상태) + `[시작 앱 설정 열기]`(`Task.Run` → `ms-settings:startupapps`) + `OnWindowActivated` 단일 비행 스로틀 자동 동기화 + `F-20` 초기화 연동 및 앱 내 외부 후원 UI 완전 제거 ④ §9.4 MSIX 패키징 파이프라인(`Package.appxmanifest.template`·시각 자산 생성·`build-msix.ps1`·`PRIVACY.md`·`docs/store-submission.md`) ⑤ §10(`MSIX ≤ 90MB`)·§11.1(`MsixAndStoreComplianceTests`)·§11.2(`T-38`~`T-41`)·§12(`R-12`·`R-13`) 추가 |
-| **1.12** | 2026-12-16 | **PRD↔TRD 최종 교차 점검 일괄 반영 ([PRD.md](./PRD.md) Rev 1.20 동기화)**: ① §9.4 안 A(GitHub `main` 보관·Releases 미게시), `PRI175` 방지(무접미사 기본 PNG 미생성)·`AppxManifest.xml` 선행 배치·`-p:DebugSymbols=false`·`README.txt`(Ko-fi 링크 포함) 의도적 제외·`makepri.exe` 정확 인자·`finally` `dotnet restore WinHotKey.sln` 복구 명시 ② §8.8 `ToggleStartAtLoginAsync` `try/catch/finally` 예외 원복·잠금 해제 보장 ③ §8.4 최소 창(`640×420`) 사이드바 겹침 방지 규격(3줄 이내·컴팩트 버튼), 후원 버튼 이력 표기, `PRD §3.7` 절 번호 수정 ④ §6.1·§8.6·§11.2(`T-11`) 구 트레이 `빠른 열기` 이력 표기 정리 |
+| 1.12 | 2026-12-16 | **PRD↔TRD 최종 교차 점검 일괄 반영 ([PRD.md](./PRD.md) Rev 1.20 동기화)**: ① §9.4 안 A(GitHub `main` 보관·Releases 미게시), `PRI175` 방지(무접미사 기본 PNG 미생성)·`AppxManifest.xml` 선행 배치·`-p:DebugSymbols=false`·`README.txt`(Ko-fi 링크 포함) 의도적 제외·`makepri.exe` 정확 인자·`finally` `dotnet restore WinHotKey.sln` 복구 명시 ② §8.8 `ToggleStartAtLoginAsync` `try/catch/finally` 예외 원복·잠금 해제 보장 ③ §8.4 최소 창(`640×420`) 사이드바 겹침 방지 규격(3줄 이내·컴팩트 버튼), 후원 버튼 이력 표기, `PRD §3.7` 절 번호 수정 ④ §6.1·§8.6·§11.2(`T-11`) 구 트레이 `빠른 열기` 이력 표기 정리 |
+| **1.13** | 2026-12-16 | **v1.3.4 구현·로컬 실기 검증 완료 현행화 (`51793fc`, [PRD.md](./PRD.md) Rev 1.21 동기화)**: ① §8.2·§8.4·§8.8·§11.2(`T-39`) `DisabledByUser` UX를 확인 팝업(`예` → `ms-settings:startupapps`) + 복구 시 하단 `InlineFeedback` 자동 정리로 통일 ② §9.4 `<autoResourcePackage>` 제거를 통한 단일 통합 `resources.pri` 생성 및 `altform-lightunplated` 포함 35종 아이콘 반영 ③ §10 `MSIX` 실측 크기(**81.58 MB**)·§11.1 단위 테스트 235개 통과·§12 `R-12` 실기 검증 완료 기록 |

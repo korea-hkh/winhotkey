@@ -47,7 +47,7 @@ WinHotKey is a lightweight, 100% free, open-source (MIT) Windows 11 desktop prod
 | **연령 등급 (IARC)** | 전체 이용가 (3+ / Everyone) |
 | **개인정보처리방침 URL** | `https://github.com/korea-hkh/winhotkey/blob/main/PRIVACY.md` |
 | **지원 웹사이트 URL** | `https://github.com/korea-hkh/winhotkey` |
-| **지원 아키텍처** | Windows 11 (22H2 이상 권장), x64 |
+| **지원 아키텍처** | Windows 10 (버전 2004 / 19041 이상) · Windows 11 (22H2 이상 권장), x64 |
 
 ### 한국어 스토어 설명 (복사 붙여넣기용)
 **짧은 설명:**
@@ -114,9 +114,9 @@ powershell -File scripts\build-msix.ps1 -DevSign
 1. `dist\WinHotKey-DevCert.cer` 더블클릭 → **인증서 설치** → **로컬 컴퓨터** → **신뢰할 수 있는 사용자(Trusted People)**에 설치 (최초 1회).
 2. `dist\WinHotKey-1.3.4-x64-dev.msix` 더블클릭 → **설치**.
 3. 실기 체크:
-   - [ ] **T-38**: 앱 내 후원 버튼·외부 결제 링크 0개 / 좌측 `스토어 모드` 배지 표시 / 항목 추가 후 재시작 저장 복원
-   - [ ] **T-39**: `로그인 시 자동 실행` 켜기 → 재로그인 시 창 없이 트레이 조용히 시작 → Windows 설정에서 시작 앱 끄기 → WinHotKey에서 체크 클릭 시 원복·안내·`[시작 앱 설정 열기]` 버튼 표시 → Windows 설정에서 다시 켠 뒤 창 복귀 시 자동 갱신 → `⚙ → 설정 초기화...` 시 시작 앱 해제
-   - [ ] **T-40**: 실행 중 다시 실행 시 기존 창 포커스 / 전역 키보드·마우스 단축키 / `F-16` 화면 클릭 정상 동작
+   - [x] **T-38**: 앱 내 후원 버튼·외부 결제 링크 0개 / 좌측 `스토어 모드` 배지 표시 / 항목 추가 후 재시작 저장 복원
+   - [ ] **T-39**: Windows 설정에서 시작 앱 끄기 → WinHotKey에서 체크 클릭 시 원복·확인 팝업(`예`) → `시작 프로그램 > 시작 앱` 열림 → 다시 켠 뒤 창 복귀 시 체크박스 자동 갱신 및 안내·하단 피드백 자동 정리 *(실기 확인 완료)* / 재로그인 시 창 없이 트레이 조용히 시작 및 `⚙ → 설정 초기화...` 시 시작 앱 해제 *(실기 검증 대기, 단위 테스트 통과)*
+   - [x] **T-40**: 실행 중 다시 실행 시 기존 창 포커스 / 전역 키보드·마우스 단축키 / `F-16` 화면 클릭 정상 동작
    - [ ] **T-41**: Windows `설정 > 앱`에서 제거 시 가상화 설정·로그 정리 확인 + **Windows App Certification Kit (WACK)** 실행 통과
 
 ### 4단계: Microsoft Store 제출용 최종 미서명 `.msix` 빌드

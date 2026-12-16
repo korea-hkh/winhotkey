@@ -22,7 +22,7 @@ WinHotKey는 앱 동작에 필요한 설정과 진단 로그만 **사용자의 P
 
 ### 3. 외부 프로그램 및 브라우저 실행
 - 사용자가 직접 등록한 웹사이트(`http://`, `https://`) 단축키를 실행할 때에만 Windows 기본 웹 브라우저로 해당 주소를 엽니다.
-- 사용자가 `[시작 앱 설정 열기]` 버튼을 누를 때에만 Windows 설정(`ms-settings:startupapps`)을 엽니다.
+- 사용자가 시작 앱 설정 확인 팝업에서 **`예`**를 선택할 때에만 Windows `시작 프로그램 > 시작 앱` 설정(`ms-settings:startupapps`)을 엽니다.
 
 ### 4. 입력 장치 접근 범위 (단축키 감지)
 - WinHotKey는 사용자가 등록한 키보드 단축키(`RegisterHotKey`) 및 `Ctrl`/`Alt`/`Shift` 수식 키와 조합된 마우스 측면·휠 버튼(`WH_MOUSE_LL`)만 감지합니다.
@@ -56,7 +56,7 @@ WinHotKey stores only the configuration and diagnostic logs needed for normal op
 
 ### 3. User-Initiated External Actions Only
 - WinHotKey launches your default web browser only when you explicitly trigger a website (`http://` or `https://`) shortcut you registered.
-- WinHotKey opens Windows Startup settings (`ms-settings:startupapps`) only when you click the **Open Startup settings** button.
+- WinHotKey opens Windows Startup settings (`ms-settings:startupapps`) only when you confirm **Yes** in the startup settings prompt.
 
 ### 4. Input Handling Scope (Hotkeys)
 - WinHotKey listens only for keyboard shortcuts you register (`RegisterHotKey`) and modifier-combined (`Ctrl`/`Alt`/`Shift`) mouse side/middle-button shortcuts (`WH_MOUSE_LL`).

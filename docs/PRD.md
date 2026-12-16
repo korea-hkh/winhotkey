@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.20** |
-| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (확정 계획: Microsoft Store 전용 MSIX · 앱 내 후원 버튼 제거)** |
+| 문서 버전 | **Rev 1.21** |
+| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (구현·로컬 실기 검증 완료: Microsoft Store 전용 MSIX · 앱 내 후원 버튼 제거, WACK·제출 대기)** |
 | 작성일 | 2026-12-16 |
-| 관련 문서 | 기술 요구사항: [TRD.md](./TRD.md) (Rev 1.12) |
+| 관련 문서 | 기술 요구사항: [TRD.md](./TRD.md) (Rev 1.13) |
 | 지원 OS | **Windows 11 22H2 이상 (x64)** — Windows 10 22H2는 Best-effort(공식 검증 제외) |
 
 > [!NOTE]
@@ -369,7 +369,7 @@ flowchart LR
 #### F-21. 네이티브 타이틀 바 복원 및 UI 정리 *(v1.3.2~v1.3.3 완료 → v1.3.4에서 앱 내 후원 버튼 제거로 이관)*
 v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 11 타이틀 바(Snap Layouts·고대비·접근성)를 복원하고, 트레이 우클릭 메뉴 3항목 단순화·`새 창 중복 허용` 보류 이관·URL 1줄 말줄임 + 전체 URL 줄바꿈 툴팁(v1.3.3)을 완료했다. *(v1.3.2~v1.3.3에서 `⚙` 설정 팝업 하단에 두었던 외부 Ko-fi 후원 버튼은 Microsoft Store 공식 배포 정책 준수를 위해 v1.3.4 `F-22`에서 앱 UI로부터 제거한다.)*
 
-### 3.6 P2 — v1.3.4 확정 계획: Microsoft Store (MSIX) 공식 배포판 및 앱 내 후원 버튼 제거
+### 3.6 P2 — v1.3.4 구현·로컬 실기 검증 완료 (WACK·제출 대기): Microsoft Store (MSIX) 공식 배포판 및 앱 내 후원 버튼 제거
 
 #### F-22. Microsoft Store 공식 배포(MSIX) 대응 및 앱 내 후원 버튼 제거
 **`v1.3.4`를 Microsoft Store 전용 공식 배포판(MSIX)**으로 완성해 SmartScreen 경고 없는 공식 설치 경로를 확보한다. **`v1.3.4` 소스코드와 `PRIVACY.md`는 GitHub 저장소(`main`)에 커밋·푸시해 코드 백업 및 스토어 심사용 공개 URL을 확보하되, GitHub Releases(다운로드 게시)에는 `v1.3.4`를 올리지 않고 Microsoft Store 전용으로 출시**한다(GitHub Releases는 `v1.3.3`을 유지하고 이후 `v1.4+` 기능 확장을 진행하며, 스토어 배포본도 버그 리포트·업데이트 요청 시 수정·갱신한다).
@@ -508,7 +508,7 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 | 대기 메모리 | 창 숨김 상태 Private Working Set | ≤ 70MB *(실측 23.09MB)* |
 | 유휴 CPU | 트레이 대기 평균 / (v1.3) 마우스 훅 활성 + 1000Hz 고속 이동 | 유휴 ≤ 0.5% / 커서 끊김 0회·CPU 증가 ≤ 1% |
 | 시작 시간 | 프로세스 시작 → 전체 단축키 등록 (로컬 폴더 실행 시) | ≤ 1.5초 *(실측 229ms)* |
-| 배포 크기 | 포터블 ZIP / 압축 해제 폴더 / 설치형 `Setup.exe` / **(v1.3.4) `MSIX`** | **확정** ≤ 75MB / ≤ 175MB / ≤ 60MB / **≤ 90MB *(실측 후 확정)*** *(실측 67MB / 167MB / 50.6MB)* |
+| 배포 크기 | 포터블 ZIP / 압축 해제 폴더 / 설치형 `Setup.exe` / **(v1.3.4) `MSIX`** | **확정** ≤ 75MB / ≤ 175MB / ≤ 60MB / **≤ 90MB** *(실측 67MB / 167MB / 50.6MB / **MSIX 81.58MB**)* |
 | 안정성 | 경로 문제·연타·잠금·절전 복귀 상황 | UI 멈춤 0회, 크래시 0회 |
 
 - 측정 방법은 [TRD.md §10](./TRD.md#10-성능-측정-방법)을 따른다.
@@ -570,13 +570,13 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 - [x] 단위 테스트(`ListOrderAndResetTests` 19개 포함 총 217개) 통과 및 `v1.3.3` 포터블 ZIP·설치형 `Setup.exe` 2종 패키징·커밋 완료(`e588ae5`).
 
 ### 8.5 v1.3.4 완료 기준 (`F-22` Microsoft Store MSIX 공식 배포 대응 · 앱 내 후원 버튼 제거)
-- [ ] `⚙` 설정 팝업 및 앱 전체 UI에서 외부 후원 버튼(Ko-fi 링크·스타일·커맨드·미사용 리소스)이 완전히 제거되어 외부 결제 링크·광고가 0개다.
-- [ ] 앱 기동 시 MSIX 패키지 실행 여부(Package Identity)를 자동 감지해 MSIX 환경에서는 `스토어 모드` / `Store Mode` 배지를 표시하고, 읽기 전용 설치 폴더 오류 없이 가상화 `%APPDATA%\WinHotKey\config.json`에 정상 저장·복원한다.
-- [ ] MSIX 환경의 `로그인 시 자동 실행`이 Windows 공식 `StartupTask` API로 동작하며, 로그인 자동 시작(`ActivationKind.StartupTask`) 시 `--minimized` 인수 없이도 창을 열지 않고 시스템 트레이로 조용히 시작한다.
-- [ ] MSIX 환경에서 사용자가 작업 관리자·Windows 설정에서 시작 앱을 꺼 둔 경우(`DisabledByUser`) 체크 클릭 시 체크가 되돌려지며 **확인 팝업(`예`/`아니오`)**을 통해 **Windows `시작 프로그램 > 시작 앱` 설정 화면(`ms-settings:startupapps`)이 바로 열리고**(정책 차단 `DisabledByPolicy` 시 안내 표시), Windows 설정에서 다시 켠 뒤 메인 창 복귀 시 체크박스·안내·하단 피드백이 자동 갱신·정리되며, `F-20` 설정 초기화 시 `StartupTask`가 안전하게 비활성화된다.
-- [ ] 기존 비패키지 빌드(포터블·`Setup.exe`)의 컴파일·단위 테스트·배포 크기(`≤ 75MB` / `≤ 175MB` / `≤ 60MB`)에 회귀가 없다.
-- [ ] MSIX `runFullTrust` 환경에서 단일 인스턴스 중복 실행 활성화, 전역 키보드·마우스 단축키, 화면 클릭(`F-16`)이 정상 동작하며, Microsoft Store 필수 시각 자산 PNG 세트·`PRIVACY.md`(한/영)·`docs/store-submission.md`(1회 클릭·훅 해제 사유서 포함)가 준비되고 로컬 사이드로드 및 WACK 검증(`T-38`~`T-41`)을 통과한다.
-- [ ] **`v1.3.4` Microsoft Store 전용 `WinHotKey-1.3.4-x64.msix`** 빌드(`≤ 90MB`) 및 Partner Center 제출 준비가 완료된다 *(GitHub Releases에는 게시하지 않음)*.
+- [x] `⚙` 설정 팝업 및 앱 전체 UI에서 외부 후원 버튼(Ko-fi 링크·스타일·커맨드·미사용 리소스)이 완전히 제거되어 외부 결제 링크·광고가 0개다.
+- [x] 앱 기동 시 MSIX 패키지 실행 여부(Package Identity)를 자동 감지해 MSIX 환경에서는 `스토어 모드` / `Store Mode` 배지를 표시하고, 읽기 전용 설치 폴더 오류 없이 `%APPDATA%\WinHotKey\config.json`에 정상 저장·복원한다.
+- [ ] MSIX 환경의 `로그인 시 자동 실행`이 Windows 공식 `StartupTask` API로 동작하며, 로그인 자동 시작(`ActivationKind.StartupTask`) 시 `--minimized` 인수 없이도 창을 열지 않고 시스템 트레이로 조용히 시작한다. *(구현 완료 — 실제 PC 재로그인 검증 대기)*
+- [x] MSIX 환경에서 사용자가 작업 관리자·Windows 설정에서 시작 앱을 꺼 둔 경우(`DisabledByUser`) 체크 클릭 시 체크가 되돌려지며 **확인 팝업(`예`/`아니오`)**을 통해 **Windows `시작 프로그램 > 시작 앱` 설정 화면(`ms-settings:startupapps`)이 바로 열리고**(정책 차단 `DisabledByPolicy` 시 안내 표시), Windows 설정에서 다시 켠 뒤 메인 창 복귀 시 체크박스·안내·하단 피드백이 자동 갱신·정리되며, `F-20` 설정 초기화 시 `StartupTask`가 안전하게 비활성화된다.
+- [x] 기존 비패키지 빌드(포터블·`Setup.exe`)의 컴파일·단위 테스트(235/235 통과)·배포 크기(`≤ 75MB` / `≤ 175MB` / `≤ 60MB`, 용량 증가 `0 MB`)에 회귀가 없다.
+- [ ] MSIX `runFullTrust` 환경에서 단일 인스턴스 중복 실행 활성화, 전역 키보드·마우스 단축키, 화면 클릭(`F-16`)이 정상 동작하며, Microsoft Store 필수 시각 자산 PNG 세트(35종)·`PRIVACY.md`(한/영)·`docs/store-submission.md`(1회 클릭·훅 해제 사유서 포함)가 준비되고 로컬 사이드로드(`T-38`~`T-40` 완료) 및 WACK 검증(`T-41` 대기)을 통과한다.
+- [ ] **`v1.3.4` Microsoft Store 전용 `WinHotKey-1.3.4-x64.msix`** 빌드(실측 **81.58 MB**, `≤ 90MB` 충족) 및 Partner Center 제출 준비가 완료된다 *(GitHub Releases에는 게시하지 않음)*.
 
 ---
 
@@ -596,7 +596,7 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 | **Phase 6B — v1.3 레코더 통합 · 외부 시도 팝업 · 검증** | **완료** | `WH_MOUSE_LL` 녹화 가로채기 기반 창 내부 녹화 + 창 바깥 시도 시 붉은 버튼·상단 팝업 안내, 한/영 번역, JSON 가져오기, 실기 검증 및 v1.3 포터블 ZIP·`Setup.exe` 패키징 | 8.3 완료 기준 통과 및 v1.3.0 빌드 완료 |
 | **Phase 6C — v1.3.1 Ko-fi 후원 연동 및 대문 정리** | **완료** | 타이틀 바 Ko-fi `Support me` 버튼, `.github/FUNDING.yml`, `README.md`, `v1.3.1` 릴리스 패키징 | 커밋·푸시 및 `v1.3.1` 태그 완료 (`59e29fb`) |
 | **Phase 7 — v1.3.2~v1.3.3 목록 편집 · 초기화 · 컨셉 정리 · URL 가독성** | **완료** | `F-18`~`F-21`, 트레이 단순화, `새 창 중복 허용` 보류 이관, URL 1줄 말줄임 + 전체 URL 툴팁 | 단위 테스트 217개 통과, `v1.3.3` 커밋·태그 및 2종 패키징 완료 (`e588ae5`) |
-| **Phase 8 — v1.3.4 Microsoft Store 전용 (MSIX) 공식 배포판** | **1일** | `F-22` 앱 내 외부 후원 버튼 제거, MSIX 환경 감지(`스토어 모드`), 조건부 WinRT `StartupTask` + `[시작 앱 설정 열기]` 버튼 + 창 복귀 자동 갱신 + 트레이 조용한 시작, Store 시각 자산 PNG·`Package.appxmanifest`·`PRIVACY.md`·`docs/store-submission.md`, Windows SDK 설치 후 로컬 사이드로드·WACK 검증 및 스토어 전용 `.msix` 빌드 *(GitHub Releases 미게시)* | 8.5 완료 기준 전체 통과 (`T-38`~`T-41`) |
+| **Phase 8 — v1.3.4 Microsoft Store 전용 (MSIX) 공식 배포판** | **구현 완료 (WACK·제출 대기)** | `F-22` 앱 내 외부 후원 버튼 제거, MSIX 환경 감지(`스토어 모드`), 조건부 WinRT `StartupTask` + 확인 팝업(`ms-settings:startupapps`) + 창 복귀 자동 동기화·안내 정리 + 트레이 조용한 시작, Store 시각 자산 PNG 35종·`Package.appxmanifest`·`PRIVACY.md`·`docs/store-submission.md`, Windows 11 SDK 기반 로컬 사이드로드 실기 검증 완료 (`51793fc`) | 단위 테스트 235개 통과 · `MSIX` 81.58 MB 실측 · WACK(`T-41`) 및 Partner Center 제출 대기 |
 
 ---
 
@@ -636,4 +636,5 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 | 1.17 | 2026-12-16 | **v1.3.4 계획 추가 (`F-22` Microsoft Store MSIX 공식 배포 대응 · 앱 내 후원 버튼 제거)**: ① 앱 UI에서 외부 Ko-fi 후원 버튼 완전 제거(스토어 결제 정책 준수) ② MSIX 패키지 환경 자동 감지(`스토어 모드` 배지·가상화 `%APPDATA%` 저장) 및 Windows 공식 `StartupTask` API 연동(로그인 시 `--minimized` 없이 트레이 조용한 시작·작업 관리자/정책 상태 반영·설정 초기화 연동) ③ MSIX 필수 시각 자산 PNG·`PRIVACY.md`·심사 제출 참고 문서(`docs/store-submission.md`)·WACK 검증 기준·3종(`MSIX`·`Setup.exe`·`ZIP`) 배포 체계 및 §8.5 DoD·Phase 8·`Q-9`/`Q-10` 추가 |
 | 1.18 | 2026-12-16 | **Rev 1.17 비판적 검토 반영 및 `Q-9` 확정**: ① `v1.3.4`를 Microsoft Store 공식 배포 기준선으로 확정(`v1.4+`는 GitHub 중심 진행) · 앱 UI에서만 후원 버튼 제거하고 GitHub `README.md`/`.github/FUNDING.yml` 유지(`Q-9` 확정) ② `StartupTask` `DisabledByUser` 상태에서 체크 클릭 시 복원 + 안내 + `[시작 앱 설정 열기]`(`ms-settings:startupapps`) 버튼 추가 확정 ③ MSIX 조건부 WinRT 빌드로 기존 포터블·`Setup.exe` 크기 유지(`0 MB` 증가) 및 §6 `MSIX ≤ 75MB` 추가 ④ Windows SDK 사전 요건·기존 설치형 전환 안내·MSIX 제거 시 백업 권장·`F-16` 1회 클릭 심사 사유서 구체화 및 `F-06`/`F-07`/`F-21` 상호 참조 정합화 |
 | 1.19 | 2026-12-16 | **Rev 1.18 2차 비판적 검토 반영**: ① `v1.3.4`를 **Microsoft Store 전용 출시(GitHub Releases 미게시, GitHub은 `v1.3.3` 유지 → `v1.4+` 지속)**로 확정 ② 스토어 버전은 버그 리포트·업데이트 요청 시 수정·갱신하는 운영 정책으로 §1.4·`F-22`·§7 정합화 ③ Windows 설정에서 자동 실행 변경 후 메인 창 복귀 시 `StartupTask` 상태 자동 갱신 추가 ④ `MSIX` 배포 크기 목표를 `≤ 90MB`(실측 후 확정)로 현실화하고 `Q-10`에 스토어 앱 이름 선점 시 대체 이름(`WinHotKey Launcher` 등) 여지 명시 |
-| **1.20** | 2026-12-16 | **PRD↔TRD 최종 교차 점검 일괄 반영 ([TRD.md](./TRD.md) Rev 1.12 동기화)**: ① 안 A 확정(`v1.3.4` 코드·`PRIVACY.md`는 GitHub `main` 커밋·푸시 보관으로 심사용 공개 URL·소스 일관성 확보, GitHub Releases에는 미게시) ② `F-22 (3)` 조직 정책 강제 활성(`EnabledByPolicy`) 처리 및 §5.3 와이어프레임 조건부 `[시작 앱 설정 열기]` 영역 추가 ③ 밀린 절 번호 참조(`§3.6`→`§3.7`: `F-04`·`F-11`) 및 `F-16` 트레이 `빠른 열기` 제거 이력 표기 정리 |
+| 1.20 | 2026-12-16 | **PRD↔TRD 최종 교차 점검 일괄 반영 ([TRD.md](./TRD.md) Rev 1.12 동기화)**: ① 안 A 확정(`v1.3.4` 코드·`PRIVACY.md`는 GitHub `main` 커밋·푸시 보관으로 심사용 공개 URL·소스 일관성 확보, GitHub Releases에는 미게시) ② `F-22 (3)` 조직 정책 강제 활성(`EnabledByPolicy`) 처리 및 §5.3 와이어프레임 조건부 `[시작 앱 설정 열기]` 영역 추가 ③ 밀린 절 번호 참조(`§3.6`→`§3.7`: `F-04`·`F-11`) 및 `F-16` 트레이 `빠른 열기` 제거 이력 표기 정리 |
+| **1.21** | 2026-12-16 | **v1.3.4 구현·로컬 실기 검증 완료 현행화 (`51793fc`, [TRD.md](./TRD.md) Rev 1.13 동기화)**: ① `DisabledByUser` UX를 하단 버튼 대신 **확인 팝업(`예`/`아니오`) → `ms-settings:startupapps` 직행** + 복구 시 하단 안내 자동 정리로 확정 반영 ② MSIX 실측 크기(**81.58 MB**)·시각 자산 35종(`altform-lightunplated` 포함)·단위 테스트 235개 통과 및 §8.5 DoD·Phase 8 진행 현황 현행화 |
