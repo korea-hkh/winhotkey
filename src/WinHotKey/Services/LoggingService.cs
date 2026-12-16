@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using WinHotKey.Native;
 
 namespace WinHotKey.Services;
 
@@ -15,7 +16,10 @@ public sealed class LoggingService : IDisposable
 
     public string LogDirectory => _logDir;
 
-    public LoggingService(string? overrideLogDir = null)
+    public LoggingService(
+        string? overrideLogDir = null,
+        string? overrideBaseDir = null,
+        bool? overrideIsPackaged = null)
     {
         if (!string.IsNullOrWhiteSpace(overrideLogDir))
         {
@@ -23,8 +27,9 @@ public sealed class LoggingService : IDisposable
         }
         else
         {
-            var exeDir = AppContext.BaseDirectory;
-            var usePortableLogs = File.Exists(Path.Combine(exeDir, "portable-logs.flag"));
+            var isPackaged = overrideIsPackaged ?? PackageIdentityInterop.IsPackaged;
+            var exeDir = overrideBaseDir ?? AppContext.BaseDirectory;
+            var usePortableLogs = !isPackaged && File.Exists(Path.Combine(exeDir, "portable-logs.flag"));
             _logDir = usePortableLogs
                 ? Path.Combine(exeDir, "logs")
                 : Path.Combine(

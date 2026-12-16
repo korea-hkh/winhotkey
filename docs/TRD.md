@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.10 (v1.3.3 URL 1줄 표시·전체 URL 툴팁 반영)** |
-| 대상 제품 버전 | v1.0~v1.3.3 (구현 완료) |
+| 문서 버전 | **Rev 1.12 (v1.3.4 `F-22` PRD↔TRD 최종 교차 점검 반영)** |
+| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (확정 계획: Microsoft Store 전용 MSIX · 앱 내 후원 버튼 제거)** |
 | 작성일 | 2026-12-16 |
-| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.16) |
+| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.20) |
 
 > [!NOTE]
 > 이 문서는 PRD의 요구사항을 **어떻게** 구현할지 정의합니다. 요구사항 ID(F-xx)는 [PRD.md](./PRD.md)를 따릅니다. PRD와 이 문서가 충돌하면 **PRD가 우선**이며, 이 문서는 구현 중 실측 결과에 따라 갱신합니다.
@@ -17,7 +17,7 @@
 - **핫패스 비차단**: 단축키 수신 스레드(UI 스레드)에서는 파일 시스템·네트워크·셸 호출을 절대 하지 않는다.
 - **순수 로직 분리**: 유효성 검사, 키 캡처 매핑, 키 표시 포맷팅, 경로 정규화, 설정 직렬화, 자동 실행 판단, 드롭 분류, 녹화 상태 머신은 Win32·WPF에 의존하지 않는 순수 코드(`Core/`)로 작성해 단위 테스트한다.
 - **외부 의존성 최소화**: 런타임 NuGet 패키지는 `CommunityToolkit.Mvvm` 하나만 사용한다.
-- **실측 우선**: §12의 위험 항목(`R-1`~`R-11`)은 해당 Phase 스파이크로 먼저 실측해 이 문서를 확정·갱신한다.
+- **실측 우선**: §12의 위험 항목(`R-1`~`R-13`)은 해당 Phase 스파이크로 먼저 실측해 이 문서를 확정·갱신한다.
 
 ---
 
@@ -25,13 +25,13 @@
 
 | 영역 | 선택 | 비고 |
 | :--- | :--- | :--- |
-| 언어 / 런타임 | C# 14 / **.NET 10 LTS** (`net10.0-windows`) | 지원 종료 2028-11 |
+| 언어 / 런타임 | C# 14 / **.NET 10 LTS** (`net10.0-windows`, **(v1.3.4 MSIX 빌드 조건부** `net10.0-windows10.0.19041.0`)) | 지원 종료 2028-11 · 비패키지 배포 용량 증가 `0 MB` 격리 |
 | UI | **WPF** + 내장 Fluent 테마 (`ThemeMode="System"`) | 실험적 API 경고 `WPF0001` 억제 |
 | MVVM | `CommunityToolkit.Mvvm` | 소스 생성기로 보일러플레이트 제거 |
 | 트레이 | `System.Windows.Forms.NotifyIcon` | `UseWindowsForms=true` |
 | 전역 단축키 | Win32 `RegisterHotKey` / `UnregisterHotKey` (키보드, `MOD_NOREPEAT`) + **(v1.3)** 지연 활성화 전용 스레드 `WH_MOUSE_LL` (마우스 측면·휠 버튼) | 마우스 항목 0개 시 훅 미설치(Zero-Overhead) |
 | 직렬화 | `System.Text.Json` + **Source Generation** (`AppJsonSerializerContext`) | 콜드 스타트·메모리 최적화 + `[JsonExtensionData]` 호환 |
-| 레지스트리 | `Microsoft.Win32.Registry` | HKCU만 사용 |
+| 자동 실행 / 패키지 감지 | `Microsoft.Win32.Registry` (비패키지 HKCU) + **(v1.3.4)** `GetCurrentPackageFullName` P/Invoke & 조건부 WinRT `StartupTask` (MSIX) | `IStartupService` 추상화로 환경별 전략 분리 |
 | 테스트 | xUnit (`WinHotKey.Tests`) | |
 | DI | 사용 안 함 — `App.xaml.cs`에서 수동 구성 | 서비스 10개 내외 |
 
@@ -40,7 +40,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- v1.3.4 F-22: MSIX 빌드(-p:IsMsixBuild=true)에서만 WinRT StartupTask/AppInstance 투영 활성화 (비패키지 용량 증가 0 MB) -->
+    <IsMsixBuild Condition="'$(IsMsixBuild)' == ''">false</IsMsixBuild>
+    <TargetFramework Condition="'$(IsMsixBuild)' != 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(IsMsixBuild)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion Condition="'$(IsMsixBuild)' == 'true'">10.0.19041.0</TargetPlatformMinVersion>
+    <DefineConstants Condition="'$(IsMsixBuild)' == 'true'">$(DefineConstants);MSIX_PACKAGED</DefineConstants>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -52,7 +57,7 @@
     <AssemblyName>WinHotKey</AssemblyName>
     <RootNamespace>WinHotKey</RootNamespace>
     <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
-    <Version>1.3.3</Version> <!-- 단일 출처: 런타임 UI·로그 버전은 어셈블리 메타데이터(AssemblyVersion/InformationalVersion)에서 자동 조회 -->
+    <Version>1.3.4</Version> <!-- 단일 출처: 런타임 UI·로그 버전은 어셈블리 메타데이터에서 자동 조회 (MSIX는 4자리 1.3.4.0 자동 생성) -->
   </PropertyGroup>
   <ItemGroup>
     <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color, Brush 등) -->
@@ -68,6 +73,8 @@
   </ItemGroup>
 </Project>
 ```
+- **비패키지 빌드(`IsMsixBuild=false`, 기본값)**: `net10.0-windows`를 그대로 유지하므로 `WinHotKey.Tests`(`net10.0-windows`)와 100% 호환되며, 기존 포터블 ZIP·설치형 `Setup.exe`에 `WinRT.Runtime.dll`·`Microsoft.Windows.SDK.NET.dll`이 포함되지 않아 배포 크기 증가(`0 MB`)가 없다.
+- **MSIX 빌드(`-p:IsMsixBuild=true`)**: `net10.0-windows10.0.19041.0` + `MSIX_PACKAGED` 상수가 활성화되어 `MsixStartupService`와 `ActivationKind.StartupTask` 분기가 컴파일된다.
 
 ### 2.2 애플리케이션 매니페스트 (`src/WinHotKey/app.manifest`)
 ```xml
@@ -120,7 +127,7 @@ flowchart TB
         NORM["PathNormalizer & UrlNormalizer"]
         CLICK["ClickTargetSpec & ExplorerPathMatcher"]
         SER["ConfigSerializer (v1→v2) + ConfigImportPlanner"]
-        SUP["StartupDecision & WindowBoundsValidator"]
+        SUP["StartupDecision & StartupTaskMapper (v1.3.4)<br/>& WindowBoundsValidator"]
         DROP["DropClassifier & AppSearchMatcher"]
         ORDER["ListOrderHelper & BatchDeletePreviewFormatter (v1.3.2)"]
         FSM["RecordingSession & Localization/Strings"]
@@ -131,7 +138,8 @@ flowchart TB
         LAUNCH["LaunchCoordinator<br/>(6종 실행 전략 + 항목별 단일 비행 + 격리 STA 상한 8)"]
         PATH["PathHealthService<br/>(폴더·앱·URL·화면범위 상태 확인)"]
         APPS["InstalledAppsService<br/>(설치된 앱 캐싱)"]
-        CFG["ConfigService<br/>(300ms 디바운스 + 단일 writer + AtomicFileWriter)"]
+        CFG["ConfigService (Portable/Standard/Store)<br/>(300ms 디바운스 + 단일 writer + AtomicFileWriter)"]
+        START["IStartupService<br/>(StartupService HKCU / MsixStartupService WinRT)"]
         SI["SingleInstanceService<br/>(Local\\Mutex + SID ACL NamedPipe 서버)"]
         LOG["LoggingService (비동기 큐 + 단일 소비 스레드)"]
     end
@@ -153,10 +161,12 @@ flowchart TB
     MW --> PICK
     MW --> APPS
     MW --> CFG
+    MW --> START
     MW --> NORM
     MW --> DROP
     MW --> ORDER
     CFG --> SER
+    START --> SUP
     TRAY --> LAUNCH
     TRAY --> APP
     SI -->|"ACTIVATE"| APP
@@ -208,25 +218,33 @@ public interface IFolderLaunchStrategy
 > [!IMPORTANT]
 > **Win32 스레드 친화성 규칙**: `RegisterHotKey`와 `UnregisterHotKey`는 반드시 `HiddenMessageWindow`를 생성한 **UI STA 스레드**에서 호출해야 합니다. `GlobalHotkeyService` 진입부에서 `Dispatcher.CheckAccess()` 검증을 강제합니다.
 
-### 3.4 솔루션 구조 (v1.3.2 현행)
+### 3.4 솔루션 구조 (v1.3.4 계획 기준)
 ```text
 hotkey/
 ├── WinHotKey.sln
-├── README.txt / LICENSE.txt / THIRD-PARTY-NOTICES.txt
+├── README.md / README.txt / LICENSE.txt / THIRD-PARTY-NOTICES.txt
+├── PRIVACY.md                              # (v1.3.4 F-22) Microsoft Store 심사 필수 한/영 개인정보처리방침
 ├── installer/
 │   └── WinHotKey.iss                       # F-15 Inno Setup 6 사용자 단위 설치 스크립트
+├── packaging/
+│   └── msix/                               # (v1.3.4 F-22) Microsoft Store MSIX 패키지 리소스
+│       ├── Package.appxmanifest.template   # 매개변수화 매니페스트 (runFullTrust + uap5:StartupTask)
+│       └── Assets/                         # StoreLogo · Square44/150 · Wide310x150 · targetsize PNG 세트
 ├── scripts/
-│   └── build-release.ps1                   # 테스트 + 포터블 ZIP + Setup.exe 일괄 빌드 스크립트
+│   ├── build-release.ps1                   # 테스트 + GitHub 포터블 ZIP + Setup.exe 일괄 빌드 스크립트
+│   ├── generate-msix-assets.ps1            # (v1.3.4 F-22) 폴더+번개 엠블럼 기반 MSIX 필수 PNG 일괄 생성
+│   └── build-msix.ps1                      # (v1.3.4 F-22) MSIX publish + makepri + makeappx (+선택적 -DevSign)
 ├── docs/
 │   ├── PRD.md
 │   ├── TRD.md
-│   └── perf-v1.0.md
+│   ├── perf-v1.0.md
+│   └── store-submission.md                 # (v1.3.4 F-22) Store 심사 사유서(runFullTrust/훅/1회 클릭)·메타데이터·WACK 체크리스트
 ├── src/WinHotKey/
-│   ├── WinHotKey.csproj
+│   ├── WinHotKey.csproj                    # + (v1.3.4) 조건부 IsMsixBuild (net10.0-windows10.0.19041.0 + MSIX_PACKAGED)
 │   ├── app.manifest
-│   ├── App.xaml / App.xaml.cs              # 구성 루트, Lazy MainWindow, Exit/SessionEnding 정리
+│   ├── App.xaml / App.xaml.cs              # 구성 루트, Lazy MainWindow, (v1.3.4) ActivationKind.StartupTask 판별, Exit/SessionEnding
 │   ├── Assets/                             # app.ico, tray.ico, tray-paused.ico
-│   ├── Core/                               # 순수 로직 — WPF/Win32 참조 금지
+│   ├── Core/                               # 순수 로직 — WPF/Win32/WinRT 참조 금지
 │   │   ├── StatusEnums.cs                  # HotkeyStatus, PathStatus, LaunchMode, LaunchActionKind
 │   │   ├── KeyCombination.cs               # + (v1.3) VkMButton/VkXButton1/2, IsMouseButton
 │   │   ├── KeyCaptureMapper.cs             # + (v1.3) MapMouseButton
@@ -243,10 +261,11 @@ hotkey/
 │   │   ├── WindowBoundsValidator.cs        # F-12 멀티 모니터 창 위치 안전 복원
 │   │   ├── AppSearchMatcher.cs             # F-14 앱 검색·한글 초성 매칭
 │   │   ├── DropClassifier.cs               # 폴더 / .exe / .lnk / .url / 웹 URL 분류
-│   │   ├── StartupDecision.cs
+│   │   ├── StartupDecision.cs              # 비패키지 HKCU Run·StartupApproved 순수 판정
+│   │   ├── StartupTaskMapper.cs            # (v1.3.4 F-22) MSIX StartupTaskState 5상태 → UI 안내·버튼 표시 순수 매핑
 │   │   ├── RecordingSession.cs
 │   │   ├── Localization/
-│   │   │   └── Strings.cs                  # 한국어/English 실시간 리소스 전환
+│   │   │   └── Strings.cs                  # 한국어/English 실시간 리소스 전환 (v1.3.4: 후원 키 제거, 스토어/시작앱 키 추가)
 │   │   └── Config/
 │   │       ├── AppConfig.cs                # (v1.3) schemaVersion=2, minAppVersion, 4종 type
 │   │       ├── ConfigSerializer.cs         # AppJsonSerializerContext + 마이그레이션 파이프라인
@@ -254,6 +273,7 @@ hotkey/
 │   │       └── ConfigImportPlanner.cs      # JSON 내보내기/가져오기(병합·덮어쓰기) 보안 검증
 │   ├── Native/
 │   │   ├── NativeMethods.cs                # RegisterHotKey, 키보드, IShellLinkW 등 P/Invoke
+│   │   ├── PackageIdentityInterop.cs       # (v1.3.4 F-22) kernel32 GetCurrentPackageFullName P/Invoke (Zero WinRT)
 │   │   ├── INativeHotkeyApi.cs             # 단위 테스트용 추상화
 │   │   ├── INativeMouseHookApi.cs          # (v1.3) 마우스 훅 단위 테스트용 추상화
 │   │   ├── HiddenMessageWindow.cs          # 숨김 최상위 메시지 창 (+ 절전/잠금 복귀 알림)
@@ -274,37 +294,39 @@ hotkey/
 │   │   ├── InstalledAppsService.cs         # F-14 설치 앱 열거·캐싱
 │   │   ├── OsdFeedbackService.cs           # F-13 상단 배너 서비스
 │   │   ├── PathHealthService.cs            # 폴더·앱·URL·화면범위 상태 확인 (+DisplaySettingsChanged)
-│   │   ├── ConfigService.cs
+│   │   ├── ConfigService.cs                # + (v1.3.4) StorageMode.Store 분기
 │   │   ├── AtomicFileWriter.cs
 │   │   ├── SingleInstanceService.cs
-│   │   ├── StartupService.cs
+│   │   ├── IStartupService.cs              # (v1.3.4 F-22) 비동기 자동 실행 추상화 인터페이스
+│   │   ├── StartupService.cs               # 비패키지 HKCU Run + StartupApproved 구현
+│   │   ├── MsixStartupService.cs           # (v1.3.4 F-22, #if MSIX_PACKAGED) WinRT StartupTask 구현
 │   │   ├── TrayIconService.cs
-│   │   └── LoggingService.cs
+│   │   └── LoggingService.cs               # + (v1.3.4) Store 모드 portable-logs.flag 탐색 생략
 │   ├── ViewModels/
-│   │   ├── MainViewModel.cs
+│   │   ├── MainViewModel.cs                # + (v1.3.4) 후원 커맨드 제거, Store 배지, OpenStartupSettingsCommand, 창 복귀 비동기 동기화
 │   │   └── HotkeyItemViewModel.cs
 │   └── Views/
-│       ├── MainWindow.xaml(.cs)            # + (v1.3.2) 표준 OS 타이틀 바 복원·⚙ 팝업 Ko-fi 후원(F-21)·드래그 순서·다중 선택·초기화
+│       ├── MainWindow.xaml(.cs)            # + (v1.3.4) 후원 버튼/스타일 제거, [시작 앱 설정 열기] 버튼 추가
 │       ├── EditItemDialog.xaml(.cs)        # 폴더·앱·URL 편집/URL 추가 창
 │       ├── EditClickItemDialog.xaml(.cs)   # F-16 클릭 항목 편집 창
 │       ├── OsdOverlayWindow.xaml(.cs)      # F-13 상단 OSD 배너
 │       ├── ScreenPickerOverlayWindow.xaml(.cs) # F-16 모니터별 십자선 피커 오버레이
 │       └── Controls/HotkeyRecorderBox.xaml(.cs) # + (v1.3) 창 바깥 시도 시 붉은 강조 + 상단 팝업
-└── tests/WinHotKey.Tests/                  # 15개 파일, 총 217개 케이스 (ListOrderAndResetTests 19개 포함)
+└── tests/WinHotKey.Tests/                  # 현행 15개 파일 217개 케이스 + (v1.3.4 예정) MsixAndStoreComplianceTests
 ```
 
 ### 3.5 시작 및 종료 순서
 **시작 순서**:
-1. 명령줄 파싱 (`--minimized`)
-2. `SingleInstanceService` — `Local\Mutex` 획득 실패 시 §8.1 프로토콜 수행 후 종료
+1. 시작 모드 판별: 명령줄 파싱(`--minimized`) **또는** **(v1.3.4 `MSIX_PACKAGED`)** `PackageIdentityInterop.IsPackaged`가 `true`일 때 `AppInstance.GetActivatedEventArgs()?.Kind == ActivationKind.StartupTask`(예외 안전 `try/catch`) → 둘 중 하나라도 참이면 `isMinimized = true`
+2. `SingleInstanceService` — `Local\Mutex` 획득 실패 시 §8.1 프로토콜 수행 후 종료 (`isMinimized == true`면 파이프 연결 없이 즉시 `exit 0`)
 3. **Named Pipe 서버 조기 시작** (Mutex 획득 직후 리스닝 시작 — 빠른 중복 실행 경합 방지; UI 준비 전 도착한 `ACTIVATE`는 플래그로 보류 후 8단계에서 처리)
-4. `LoggingService` 시작 (7일 지난 로그 비동기 정리)
-5. `ConfigService` — 저장 모드 1회 결정(§7.1) → 로드·복구
+4. `LoggingService` 시작 (7일 지난 로그 비동기 정리, Store 모드는 `portable-logs.flag` 무시)
+5. `ConfigService` — 저장 모드 1회 결정(§7.1: `Store` / `Portable` / `Standard`) → 로드·복구
 6. `HiddenMessageWindow` 생성 → `GlobalHotkeyService.ApplyAll()`
 7. `TrayIconService` 표시
-8. `--minimized`가 아니거나 3단계에서 보류된 `ACTIVATE`가 있으면 **`MainWindow` 지연 생성 및 표시** (`--minimized` 시 `MainWindow` 인스턴스를 생성하지 않음)
-9. 백그라운드 착수: `PathHealthService.CheckAll()`, `StartupService.Reconcile()`
-10. 로그: `startup.complete elapsed_ms=...` (콜드 스타트 측정점, §10)
+8. `isMinimized`가 아니거나 3단계에서 보류된 `ACTIVATE`가 있으면 **`MainWindow` 지연 생성 및 표시** (`--minimized` 및 `StartupTask` 로그인 자동 시작 시 `MainWindow` 인스턴스를 생성하지 않음)
+9. 백그라운드 착수: `PathHealthService.CheckAll()`, `IStartupService.ReconcileAsync()`
+10. 로그: `startup.complete elapsed_ms=... mode=... packaged=...` (콜드 스타트 측정점, §10)
 
 **종료 순서 (`Application.Exit` 및 `Application.SessionEnding` 공통)**:
 1. `ConfigService.FlushSync(timeoutMs: 3000)` (`dirty` 상태면 동기 저장 시도)
@@ -627,7 +649,7 @@ public void Launch(HotkeyItemModel item, long? triggerTimestamp = null)
    - `using var p = Process.Start(new ProcessStartInfo(folderWithSlash) { UseShellExecute = true, Verb = "open" });`
 3. 예외(`Win32Exception` 등) 발생 시 `NativeErrorCode`를 담아 `LaunchResult(false, ...)` 반환 → UI에서 로그 + 트레이 알림 + `PathHealthService.Recheck(item)`.
 4. 오프라인 UNC/Drive로 인해 1.5초 이상 걸리면 `slowTimer`가 즉시 UI에 `PathStatus.Offline`을 반영하고, 다른 항목의 단축키는 별도 STA 스레드에서 지연 없이 실행된다.
-5. 트레이 `빠른 열기`도 동일한 `LaunchCoordinator.Launch`를 사용한다.
+5. *(v1.0~v1.3.1 이력)* 트레이 `빠른 열기`도 동일한 `LaunchCoordinator.Launch`를 사용했다(`v1.3.2`에서 트레이 메뉴 3항목 단순화로 제거).
 
 ### 6.2 `PathHealthService`
 - **항목 유형별 상태 확인**:
@@ -664,7 +686,10 @@ public void Launch(HotkeyItemModel item, long? triggerTimestamp = null)
 ### 7.1 저장 모드 결정 (시작 시 1회 확정)
 ```text
 exeDir = AppContext.BaseDirectory
-if exists(exeDir\portable.flag) or exists(exeDir\config.json):
+if PackageIdentityInterop.IsPackaged:        # (v1.3.4 F-22) MSIX 패키지 실행 판별
+    mode = Store,     path = %APPDATA%\WinHotKey\config.json   # OS가 Packages\<PFN>\LocalCache\Roaming\WinHotKey로 가상화
+    IsInCloudSyncFolder = false                                # WindowsApps 경로 고정 — 동기화 폴더 안내 비표시
+elif exists(exeDir\portable.flag) or exists(exeDir\config.json):
     mode = Portable,  path = exeDir\config.json
 else:
     mode = Standard,  path = %APPDATA%\WinHotKey\config.json
@@ -672,7 +697,9 @@ else:
 쓰기 가능 여부 확인: configDir에 ".write-test-<guid>" 생성·삭제 시도
   실패 → ReadOnly = true (단축키 정상 동작, 모든 편집 UI 비활성화, 상단 배너 표시 — 타 위치 임의 폴백 금지)
 ```
-- **동기화 폴더 감지 (안내 목적 휴리스틱)**: 실행 경로가 `%OneDrive%`, `%OneDriveConsumer%`, `%OneDriveCommercial%` 하위이거나, 경로에 `\내 드라이브\`, `\My Drive\`, `\공유 드라이브\`, `\Shared drives\` 포함, 또는 드라이브 볼륨 레이블이 `Google Drive`인 경우 안내 표시.
+- **동기화 폴더 감지 (안내 목적 휴리스틱, 비패키지 전용)**: 실행 경로가 `%OneDrive%`, `%OneDriveConsumer%`, `%OneDriveCommercial%` 하위이거나, 경로에 `\내 드라이브\`, `\My Drive\`, `\공유 드라이브\`, `\Shared drives\` 포함, 또는 드라이브 볼륨 레이블이 `Google Drive`인 경우 안내 표시. `StorageMode.Store`에서는 항상 `false`로 고정한다.
+- **`LoggingService` 연동**: `StorageMode.Store`(패키지 실행)에서는 읽기 전용 설치 폴더의 `portable-logs.flag` 탐색을 건너뛰고 `%LOCALAPPDATA%\WinHotKey\logs` (MSIX 가상화 `LocalCache\Local\WinHotKey\logs`)로 고정한다.
+- **단위 테스트 격리**: `ConfigService`와 `LoggingService` 생성자에 `bool? overrideIsPackaged = null`을 제공해 MSIX 컨테이너 없이도 `StorageMode.Store` 경로·플래그 격리를 단위 테스트한다.
 
 ### 7.2 저장 파이프라인 (`ConfigService` & `AtomicFileWriter`)
 ```mermaid
@@ -786,7 +813,47 @@ flowchart LR
 - `--minimized`로 실행됐는데 Mutex를 못 얻으면 → 파이프 연결 없이 즉시 `exit 0`.
 - 파이프 연결 실패 시 로그 기록 후 종료.
 
-### 8.2 자동 실행 (`StartupService` + `StartupDecision`)
+### 8.2 자동 실행 (`IStartupService`: 비패키지 `StartupService` / MSIX `MsixStartupService`)
+v1.3.4(`F-22`)부터 자동 실행 계층을 **비동기 기반 `IStartupService`**로 추상화해 비패키지 환경(`HKCU\...\Run`)과 Microsoft Store MSIX 환경(`Windows.ApplicationModel.StartupTask`)을 깔끔하게 분리한다. UI 스레드 블로킹을 원천 차단하기 위해 모든 상태 조회·변경은 백그라운드 비동기로 실행한다.
+
+```csharp
+public enum StartupNoticeKind
+{
+    None,
+    DisabledByTaskManager,    // 비패키지 StartupApproved 홀수 바이트
+    DisabledByUserInSettings, // MSIX StartupTaskState.DisabledByUser (+ [시작 앱 설정 열기] 버튼 표시)
+    DisabledByPolicy,         // MSIX StartupTaskState.DisabledByPolicy (버튼 미표시)
+    EnabledByPolicy,          // MSIX StartupTaskState.EnabledByPolicy (조직 정책 강제 활성)
+}
+
+public sealed record StartupStatusSnapshot(
+    bool IsEnabledInOs,
+    bool IsDisabledByTaskManager,
+    StartupReconcileAction ActionTaken,
+    string? MismatchedRegisteredPath,
+    StartupNoticeKind NoticeKind = StartupNoticeKind.None,
+    bool ShowOpenSettingsButton = false,
+    bool IsPolicyLocked = false);
+
+public sealed record StartupToggleResult(
+    bool EffectiveEnabled,
+    StartupNoticeKind NoticeKind,
+    bool ShowOpenSettingsButton,
+    bool IsPolicyLocked,
+    bool WasBlockedByUserOrPolicy);
+
+public interface IStartupService
+{
+    bool IsStoreManaged { get; }
+    Task<StartupStatusSnapshot> ReconcileAsync(bool configStartAtLoginIntent, Action<bool>? syncConfigIntent = null);
+    Task<StartupStatusSnapshot> RefreshStatusAsync();
+    Task<StartupToggleResult> SetEnabledAsync(bool enabled);
+    void UpdateToCurrentPath();
+    Task<bool> DisableIfOwnedByCurrentPathAsync();
+}
+```
+
+#### 1) 비패키지 환경 (`StartupService` + `StartupDecision` — 포터블·`Setup.exe`, 기존 100% 유지)
 - 키: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, 값 이름 `WinHotKey`, 값 `$"\"{Environment.ProcessPath}\" --minimized"`.
 - **체크박스 표시 기준은 레지스트리**다(값이 존재하면 체크).
 - 순수 판단 함수 `StartupDecision.Decide(registeredPath?, currentPath, registeredExists, configIntent)`:
@@ -800,8 +867,24 @@ flowchart LR
 | 있음 | 아니오 | 예 | any | 자동 변경 안 함 + **"다른 위치에 등록됨 — 현재 위치로 바꿀까요?"** 배너 |
 
 - 경로 비교: `Path.GetFullPath` + `OrdinalIgnoreCase` (값 파싱은 따옴표로 감싼 첫 토큰).
-- **`StartupApproved` (읽기 + 소유 경로 해제 시 정리)**: `HKCU\...\Explorer\StartupApproved\Run`의 `WinHotKey` `REG_BINARY` 첫 바이트가 홀수(`(bytes[0] & 0x01) != 0`)면 작업 관리자에서 비활성화된 상태 → `"작업 관리자 > 시작 앱에서 꺼져 있습니다"` 안내.
-- **(v1.3.2 `F-20`) 소유 경로 조건부 해제 (`DisableIfOwnedByCurrentPath`)**: `Run\WinHotKey`를 읽어 `StartupDecision.ParseExePathFromRunValue` 결과가 현재 `_currentExePath`와 동일할 때만(`Path.GetFullPath` + `OrdinalIgnoreCase`, `File.Exists` 호출 없음) `Run\WinHotKey`와 `StartupApproved\Run\WinHotKey`를 함께 삭제한다(다른 경로에 설치된 별도 설치본·포터블본의 자동 실행을 보호). 직후 `Task.Run` 백그라운드에서 `Reconcile(false)`를 수행하고 `Dispatcher.BeginInvoke`로 `MainViewModel.ApplyStartupReconciliation(snapshot)`에 반영해 UI 스레드 `File.Exists` 블로킹과 `OnStartAtLoginChanged` 오호출을 모두 차단한다.
+- **`StartupApproved` (읽기 + 소유 경로 해제 시 정리)**: `HKCU\...\Explorer\StartupApproved\Run`의 `WinHotKey` `REG_BINARY` 첫 바이트가 홀수(`(bytes[0] & 0x01) != 0`)면 작업 관리자에서 비활성화된 상태 → `NoticeKind = DisabledByTaskManager`, `"작업 관리자 > 시작 앱에서 꺼져 있습니다"` 안내.
+- **(v1.3.2 `F-20`) 소유 경로 조건부 해제 (`DisableIfOwnedByCurrentPathAsync`)**: `Run\WinHotKey`를 읽어 `StartupDecision.ParseExePathFromRunValue` 결과가 현재 `_currentExePath`와 동일할 때만(`Path.GetFullPath` + `OrdinalIgnoreCase`, `File.Exists` 호출 없음) `Run\WinHotKey`와 `StartupApproved\Run\WinHotKey`를 함께 삭제한다(다른 경로에 설치된 별도 설치본·포터블본의 자동 실행을 보호). 직후 `Task.Run` 백그라운드에서 `ReconcileAsync(false)`를 수행하고 `Dispatcher.BeginInvoke`로 `MainViewModel.ApplyStartupReconciliation(snapshot)`에 반영해 UI 스레드 블로킹과 `OnStartAtLoginChanged` 오호출을 모두 차단한다.
+
+#### 2) MSIX 스토어 환경 (`MsixStartupService` + `Core/StartupTaskMapper.cs`, v1.3.4 `F-22`)
+- `#if MSIX_PACKAGED`로 컴파일되며, `PackageIdentityInterop.IsPackaged == true`일 때만 `App.xaml.cs`에서 생성한다.
+- 대상 TaskId: `"WinHotKeyStartupTask"` (`Package.appxmanifest` `<uap5:StartupTask TaskId="WinHotKeyStartupTask" Enabled="false" ... />` 선언 — Opt-in).
+- **순수 상태 매핑 (`Core/StartupTaskMapper.cs` — WinRT 비의존 단위 테스트 대상)**:
+  | `MsixStartupState` (`StartupTaskState`) | 체크박스(`IsChecked`) | `NoticeKind` | `[시작 앱 설정 열기]` 버튼 | 정책 잠금(`IsPolicyLocked`) | 체크 클릭 시 동작 |
+  | :--- | :---: | :--- | :---: | :---: | :--- |
+  | `Enabled` | `true` | `None` | 미표시 | `false` | `task.Disable()` → `Disabled` |
+  | `EnabledByPolicy` | `true` | `EnabledByPolicy` | 미표시 | **`true`** | 체크박스 비활성화(조직 정책 강제 안내) |
+  | `Disabled` | `false` | `None` | 미표시 | `false` | `await task.RequestEnableAsync()` → 결과 상태 재매핑 |
+  | `DisabledByUser` | `false` | `DisabledByUserInSettings` | **표시** | `false` | `await task.RequestEnableAsync()` 시도 → `DisabledByUser` 반환 시 체크를 `false`로 복원 + 안내 문구·`[시작 앱 설정 열기]` 버튼 유지 + 인라인 피드백 |
+  | `DisabledByPolicy` | `false` | `DisabledByPolicy` | 미표시 | **`true`** | 체크박스 비활성화(조직 정책 차단 안내) |
+- **MSIX 환경 특화 규칙**:
+  - 설치 경로가 OS 관리 영역(`WindowsApps`) 고정이므로 `HasStartupPathMismatch`는 항상 `false`, `UpdateToCurrentPath()`는 No-op.
+  - **`F-20` 설정 초기화 (`DisableIfOwnedByCurrentPathAsync`)**: `StartupTask.GetAsync("WinHotKeyStartupTask")` → `Enabled` 상태일 때만 `task.Disable()` 호출(별도로 설치된 비패키지 복사본의 `HKCU\...\Run`은 절대 건드리지 않음).
+  - **`OnWindowActivated` 비동기 자동 동기화**: 사용자가 `[시작 앱 설정 열기]`(`ms-settings:startupapps`)로 Windows 설정에서 시작 앱을 켜거나 끈 뒤 메인 창으로 돌아오면, 단일 비행 + 최소 500ms 스로틀 백그라운드 `RefreshStatusAsync()`를 호출해 체크박스·안내 문구·`[시작 앱 설정 열기]` 버튼·`config.startAtLogin`을 즉시 최신화한다(`_isUpdatingStartAtLogin` 또는 `_isResettingSettings` 진행 중에는 충돌 방지를 위해 건너뜀; 비패키지 모드에서는 `HasStartupPathMismatch` 배너를 덮어쓰지 않고 `DisabledByTaskManager`만 갱신).
 
 ### 8.3 트레이 (`TrayIconService`)
 - `NotifyIcon` + 기본 `ContextMenuStrip` (PRD §5.1에 따라 표준 Windows 메뉴 스타일 사용).
@@ -818,15 +901,18 @@ flowchart LR
 - `Closing`: 트레이 `종료` 플래그가 아니면 `e.Cancel = true; Hide();`. 최초 숨김이면 트레이 알림 + `hasShownTrayHint = true` 저장. 창 닫기/숨김 시 현재 위치·크기를 `WindowBoundsDto`로 저장한다.
 - `WindowStartupLocation`: 저장된 `windowBounds`가 `WindowBoundsValidator.ValidateOrFallback`을 통과하면 `Manual`로 복원, 모니터 분리 등으로 화면 밖이면 `CenterScreen`으로 안전 복귀. 기본 740×490, 최소 640×420.
 - **(v1.3) 녹화 중 `WH_MOUSE_LL` 가로채기 수명**: `MainViewModel.RecordingCaptureChangedHandler` 전환과 연동해 `DedicatedMouseHookThread.StartRecordingIntercept(hwnd)`/`StopRecordingIntercept()`를 제어한다.
-- **(v1.3.2 `F-21`) 표준 OS 타이틀 바 복원 및 `⚙` 설정 팝업 하단 Ko-fi 후원 버튼**:
-  - v1.3.1의 `WindowChrome(UseAeroCaptionButtons="False")` 및 커스텀 캡션 버튼을 제거해 **Windows 11 네이티브 Snap Layouts·고대비·스크린 리더 표준 명칭·서브 다이얼로그와의 일관성**을 100% 복원하고, 메인 화면(타이틀 바·좌측 사이드바)에는 후원 요소를 두지 않는다.
-  - 대신 `SettingsMenuPopup` 맨 아래 구분선 아래에 Windows 11 Fluent 강조 컬러(`#0078D4`, 호버 `#106EBE`, 클릭 `#005A9E`, `DropShadowEffect` 제거로 ClearType 선명도 유지) + 좌측 커피잔·하트 벡터 아이콘 + **정중앙 정렬된 흰색 글씨** 스타일의 눈에 띄는 버튼(`KofiPopupButtonStyle`, 기본 `FocusVisualStyle` 유지)을 배치하고 한/영 실시간 전환(`SettingsPopup.Sponsor`: `"개발자를 응원해주세요!"` / `"Support the developer!"`) 및 비-URL 안내 툴팁(`"Ko-fi에서 개발자 응원하기 (브라우저 열림)"` / `"Support on Ko-fi (opens in browser)"`)을 적용한다.
-  - `MainViewModel.OpenSponsorPageCommand`는 `CancelActiveRecordingIfAny()`를 호출한 뒤 **`Task.Run` 백그라운드에서 `Process.Start(new ProcessStartInfo(SponsorUrl) { UseShellExecute = true })`**를 실행해 TRD §1·§3.3의 UI 스레드 셸 호출 금지 원칙을 준수한다(실패 시 `Dispatcher.BeginInvoke`로 인라인 피드백 표시).
+- **(v1.3.2~v1.3.3 `F-21` 이력 — 후원 버튼은 v1.3.4 `F-22`에서 앱 UI 제거)** 표준 OS 타이틀 바 복원:
+  - v1.3.1의 `WindowChrome(UseAeroCaptionButtons="False")` 및 커스텀 캡션 버튼을 제거해 **Windows 11 네이티브 Snap Layouts·고대비·스크린 리더 표준 명칭·서브 다이얼로그와의 일관성**을 100% 복원했다(v1.3.4 이후 유지).
+  - *(v1.3.2~v1.3.3 이력)* `SettingsMenuPopup` 하단에 두었던 Ko-fi 후원 버튼(`KofiPopupButtonStyle`·`OpenSponsorPageCommand`)은 v1.3.4 `F-22`에서 앱 UI·코드·리소스로부터 완전 제거한다.
 - **(v1.3.2) `새 창 중복 허용` UI 제거 및 추후 업데이트 이관**:
   - 좌측 사이드바 `새 창 중복 허용` 체크박스와 `EditItemDialog`의 `LaunchMode` 콤보박스를 제거하고 `EffectiveDefaultLaunchMode`를 `LaunchMode.FocusExisting`으로 고정한다(`config.json`의 `defaultLaunchMode`/`launchMode` 필드 및 전략 클래스는 스키마 호환·추후 재도입을 위해 보존).
-  - **추후 재도입 기술 과제 (PRD §3.6 연동)**: ① Windows 11 탐색기가 `ShellExecute("open")`에서 기존 창을 자체 재사용하는 동작 우회(`explorer.exe /n` 분리 + 서드파티 파일 관리자 호환), ② `.lnk` 바로가기 대상 `.exe` 해석을 `FocusOrToggleAppStrategy`에 일원화, ③ 단일 인스턴스 앱 중복 실행 불가 안내.
+  - **추후 재도입 기술 과제 (PRD §3.7 연동)**: ① Windows 11 탐색기가 `ShellExecute("open")`에서 기존 창을 자체 재사용하는 동작 우회(`explorer.exe /n` 분리 + 서드파티 파일 관리자 호환), ② `.lnk` 바로가기 대상 `.exe` 해석을 `FocusOrToggleAppStrategy`에 일원화, ③ 단일 인스턴스 앱 중복 실행 불가 안내.
 - **(v1.3.2) 런타임 버전 단일 출처화**: `MainViewModel.AppVersionText`와 `App.xaml.cs` 시작 로그의 버전 문자열을 수동 하드코딩 대신 어셈블리 메타데이터(`Assembly.GetExecutingAssembly().GetName().Version`, `major.minor.build`)에서 자동 추출해 `.csproj` `<Version>`과의 드리프트를 방지한다.
 - **(v1.3.3) URL 항목 1줄 표시 + 전체 URL 줄바꿈 툴팁**: `ItemsListBox`의 `ItemSubtitle`에 `TextWrapping="NoWrap"` + `TextTrimming="CharacterEllipsis"`를 적용해 긴 URL이 여러 줄로 늘어지지 않도록 고정하고, `ItemsListBox.Resources`의 `ToolTip` 스타일(`MaxWidth="480"`, `TextWrapping="Wrap"`)과 `InitialShowDelay="250"`·`ShowDuration="15000"`으로 호버 시 전체 URL을 깔끔하게 표시한다.
+- **(v1.3.4 `F-22`) 앱 내 외부 후원 버튼 완전 제거 · `스토어 모드` 배지 · `[시작 앱 설정 열기]` UI**:
+  - **후원 UI 완전 제거 (`Q-9`)**: `MainWindow.xaml`의 `KofiPopupButtonStyle` 리소스 및 `SettingsMenuPopup` 하단 구분선·Ko-fi 버튼, `MainWindow.xaml.cs`의 `OnOpenSponsorFromPopupClick`, `MainViewModel.cs`의 `SponsorUrl`·`OpenSponsorPageCommand`, `Strings.cs`의 `SettingsPopup.Sponsor*`·`Feedback.SponsorOpenFailed` 키를 모두 삭제한다(앱 바이너리 내 외부 후원 링크·결제 유도 UI 0개).
+  - **`스토어 모드` 배지**: `StorageMode.Store`일 때 좌측 사이드바 배지에 `Storage.Store`(`"스토어 모드"` / `"Store Mode"`)를 표시하고 `ShowCloudSyncNotice`와 `HasStartupPathMismatch`는 표시하지 않는다.
+  - **자동 실행 상태 안내 + 확인 팝업 직행 UX (최소 창 `640×420` 사이드바 간결 유지)**: 좌측 사이드바 `로그인 시 자동 실행` 체크박스의 `IsEnabled`를 `CanToggleStartAtLogin` (`CanEdit && !IsUpdatingStartAtLogin && !IsStartupPolicyLocked`)에 바인딩해 비동기 `RequestEnableAsync` 중복 클릭 레이스와 정책 잠금 상태를 안전하게 처리한다. 사이드바 하단에는 별도 버튼을 추가하지 않고 `StartupNoticeText`(3줄 이내 간결 문구)만 표시해 깔끔한 레이아웃을 유지하며, `DisabledByUser` 상태에서 체크박스를 클릭하면 확인 팝업(`ConfirmOpenStartupSettingsHandler`, `예`/`아니오`, 기본 `예`)을 띄워 승인 시 `OpenStartupSettingsCommand`(`Task.Run` 백그라운드에서 공식 `ms-settings:startupapps` 실행)로 Windows `시작 프로그램 > 시작 앱` 설정 창을 바로 연다. Windows 설정에서 복구 후 창으로 돌아와 `NoticeKind == None`이 되면 시작 앱 관련 하단 `InlineFeedback`도 자동으로 지워진다.
 
 ### 8.5 v1.1 고도화 구현 명세 (F-11~F-14, URL, 다국어)
 - **F-11 기존 탐색기 창 스마트 포커스**: `ExplorerInterop`이 COM `IShellWindows`로 열린 파일 탐색기 창과 Windows 11 활성 탭 경로를 열거하고, `ExplorerPathMatcher.FindBestMatchingWindow`가 정규화 경로와 일치하는 창(활성 탭 우선)을 선택한다. `WindowFocusService.FocusWindow`가 최대화 상태를 보존하면서 해당 창을 포그라운드로 활성화한다.
@@ -858,7 +944,7 @@ flowchart LR
    - 혼합 DPI 환경의 커서 이동 정밀도를 위해 `SetCursorPos(absX, absY)`를 선행 호출한 뒤, 정규화 좌표로 `SendInput`(`MOVE` + `DOWN` + `UP`, `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`)을 전송한다.
    - `DoubleLeft`는 35ms 간격으로 2회 클릭 입력을 전송한다.
    - 커서 복귀가 켜져 있으면 대상 창이 `WM_*BUTTONUP`을 처리하도록 25ms 대기 후 `SetCursorPos(savedX, savedY)`로 원위치시킨다.
-3. **UI/트레이 통합**: 하단 액션 바 `[ + | - |  ⌖ 좌표클릭 ]` 전용 버튼, `EditClickItemDialog`(좌표 기준·버튼·커서 복귀·위치 다시 찍기·UIPI 안내), 이름 더블클릭 시 즉시 실행 대신 편집 창 오픈, 트레이 `빠른 열기`에서 `click` 항목 제외.
+3. **UI/트레이 통합**: 하단 액션 바 `[ + | - |  ⌖ 좌표클릭 ]` 전용 버튼, `EditClickItemDialog`(좌표 기준·버튼·커서 복귀·위치 다시 찍기·UIPI 안내), 이름 더블클릭 시 즉시 실행 대신 편집 창 오픈 *(v1.2 이력: 트레이 `빠른 열기`에서 제외 → v1.3.2에서 `빠른 열기` 목록 전체 제거)*.
 
 ### 8.7 v1.3.2 목록 편집 편의성 및 설정 초기화 명세 (F-18, F-19, F-20)
 
@@ -938,8 +1024,83 @@ public static class ListOrderHelper
      - `IsSaveFailing = false`, `SaveFailureMessage = null`, `_configService.RequestSave(_config)`.
      - 인라인 피드백: `"모든 설정을 초기화했습니다."` / `"All settings have been reset to defaults."`.
   6. **자동 실행 소유 경로 조건부 정리 (백그라운드 비차단 — TRD §1 준수)**:
-     - `Task.Run` 백그라운드에서 `StartupService.DisableIfOwnedByCurrentPath()`(`try/catch`, 예외 메시지 포착) → `StartupService.Reconcile(false)`를 순차 실행해 UI 스레드 `File.Exists` 블로킹을 원천 차단한다.
-     - 완료 후 `Dispatcher.BeginInvoke`로 **`ApplyStartupReconciliation(snapshot)`**(내부에서 `_suppressStartAtLoginCallback = true` 보장)을 호출해 `StartAtLogin` 체크박스·`HasStartupPathMismatch`·`IsStartupDisabledByTaskManager`를 실제 레지스트리와 동기화하며, 예외가 있었으면 인라인 피드백에 경고 병기.
+     - `Task.Run` 백그라운드에서 `IStartupService.DisableIfOwnedByCurrentPathAsync()`(`try/catch`, 예외 메시지 포착) → `IStartupService.ReconcileAsync(false)`를 순차 실행해 UI 스레드 블로킹을 원천 차단한다(비패키지: 소유 경로 `Run`+`StartupApproved` 정리 / MSIX: `StartupTask.Disable()`만 수행해 타 설치본 보호).
+     - 완료 후 `Dispatcher.BeginInvoke`로 **`ApplyStartupReconciliation(snapshot)`**(내부에서 `_suppressStartAtLoginCallback = true` 보장)을 호출해 `StartAtLogin` 체크박스·`HasStartupPathMismatch`·`StartupNoticeKind`·`ShowOpenStartupSettingsButton`을 실제 OS 상태와 동기화하며, 예외가 있었으면 인라인 피드백에 경고 병기.
+
+### 8.8 v1.3.4 Microsoft Store (MSIX) 대응 상세 명세 (F-22)
+
+#### 1) Zero-WinRT 패키지 신원 감지 (`Native/PackageIdentityInterop.cs`)
+```csharp
+internal static class PackageIdentityInterop
+{
+    private const int ErrorInsufficientBuffer = 122;
+    private const int AppModelErrorNoPackage = 15700;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, char[]? packageFullName);
+
+    public static bool IsPackaged { get; } = DetectIsPackaged();
+
+    private static bool DetectIsPackaged()
+    {
+        try
+        {
+            uint length = 0;
+            var result = GetCurrentPackageFullName(ref length, null);
+            return result == ErrorInsufficientBuffer || (result == 0 && length > 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+```
+- **Zero WinRT 의존성**: 순수 `kernel32.dll` P/Invoke 1회 호출로 판별하므로 `net10.0-windows` 비패키지 빌드와 `net10.0-windows10.0.19041.0` MSIX 빌드 모두에서 동일하게 동작한다.
+- 비패키지 실행 시 `APPMODEL_ERROR_NO_PACKAGE (15700)` → `false`, MSIX 패키지 실행 시 `ERROR_INSUFFICIENT_BUFFER (122)` → `true`를 1회 캐싱한다.
+
+#### 2) 로그인 시 `StartupTask` 조용한 트레이 시작 (`App.xaml.cs`)
+- MSIX `<uap5:StartupTask>`는 Win32 레지스트리 `Run`과 달리 `--minimized` 명령줄 인수를 전달하지 않는다.
+- 따라서 `App.OnStartup` 1단계에서 아래 헬퍼로 `isMinimized`를 결정한다:
+  ```csharp
+  private static bool IsStartupTaskActivation()
+  {
+  #if MSIX_PACKAGED
+      if (!PackageIdentityInterop.IsPackaged)
+          return false;
+      try
+      {
+          var args = Windows.ApplicationModel.AppInstance.GetActivatedEventArgs();
+          return args?.Kind == Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
+      }
+      catch
+      {
+          return false;
+      }
+  #else
+      return false;
+  #endif
+  }
+  ```
+- `isMinimized = hasMinimizedArg || IsStartupTaskActivation()`으로 통합되므로, MSIX 로그인 자동 시작 시 `SingleInstanceService` 중복 실행 조기 종료와 `MainWindow` 지연 생성(대기 메모리 ≤ 70 MB)이 비패키지 `--minimized`와 100% 동일하게 동작한다.
+
+#### 3) `MainViewModel` 비동기 자동 실행 토글 & 창 복귀 자동 동기화
+- **`ToggleStartAtLoginAsync(bool requestedValue)` (`try / catch / finally` 복원 보장)**:
+  - `IsUpdatingStartAtLogin = true` 설정(`CanToggleStartAtLogin` 비활성화로 연타 레이스 차단) → `try` 블록에서 `await _startupService.SetEnabledAsync(requestedValue)` 백그라운드 실행.
+  - 정상 완료 시 반환된 `StartupToggleResult`로 UI 스레드에서 `_suppressStartAtLoginCallback = true` 보호 하에 `StartAtLogin = result.EffectiveEnabled` 확정, `StartupNoticeKind`·`ShowOpenStartupSettingsButton`·`IsStartupPolicyLocked` 갱신, `_config.Settings.StartAtLogin = result.EffectiveEnabled` 저장. `result.WasBlockedByUserOrPolicy == true`이면 체크가 원래 상태로 되돌려지고 인라인 피드백(`Feedback.StartupDisabledByUser` 또는 `Feedback.StartupDisabledByPolicy`)을 표시한다.
+  - **`catch` 예외 처리**: OS/WinRT 오류 발생 시 `_suppressStartAtLoginCallback = true` 보호 하에 `StartAtLogin = !requestedValue`로 체크박스를 원래 값으로 되돌리고 경고 로그(`startup.toggle_failed`) 및 인라인 오류(`Feedback.StartupToggleFailed`)를 표시한다.
+  - **`finally` 해제 보장**: 성공·실패·예외와 무관하게 반드시 `IsUpdatingStartAtLogin = false`를 복원해 체크박스가 영구 비활성화되지 않도록 보장한다.
+- **`RefreshStartupStateAsync()` (`OnWindowActivated` 연동)**:
+  - `Interlocked.CompareExchange(ref _startupRefreshInFlight, 1, 0)` 단일 비행 + `Environment.TickCount64` 기준 최소 `500ms` 간격 스로틀링.
+  - `_isUpdatingStartAtLogin` 또는 `_isResettingSettings` 중에는 호출을 건너뛰어 진행 중인 변경과 경쟁하지 않는다.
+  - Store 모드에서는 `RefreshStatusAsync()` 결과를 `ApplyStartupReconciliation(snapshot)`에 반영하고, 외부(Windows 설정)에서 변경된 실제 상태가 `_config.Settings.StartAtLogin`과 다르면 `!IsReadOnly`일 때 설정도 동기화한다.
+- **`OpenStartupSettingsCommand` (`ms-settings:startupapps`)**:
+  - `DisabledByUser`에서 체크박스 클릭 시 확인 팝업(`ConfirmOpenStartupSettingsHandler`) 승인 후 호출된다. `CancelActiveRecordingIfAny()` 후 `Task.Run` 백그라운드에서 `Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true })`를 실행한다(TRD §1·§3.3 준수, 실패 시 `Dispatcher.BeginInvoke`로 인라인 오류 표시). `NoticeKind == StartupNoticeKind.None` 복구 시 시작 앱 관련 `InlineFeedback`은 자동 정리된다.
+
+#### 4) 앱 내 외부 후원 UI 완전 제거 검증 기준 (`Q-9`)
+- `MainWindow.xaml` / `MainWindow.xaml.cs` / `MainViewModel.cs` / `Strings.cs`에서 Ko-fi URL, `KofiPopupButtonStyle`, `OpenSponsorPageCommand`, `SettingsPopup.Sponsor*`, `Feedback.SponsorOpenFailed`를 완전 제거한다.
+- 단위 테스트(`MsixAndStoreComplianceTests`)에서 `Strings`의 한/영 사전에 `Sponsor` 키나 `ko-fi.com` 문자열이 포함되지 않음을 자동 검증해 회귀를 방지한다.
+- 앱 패키지와 무관한 GitHub 저장소 루트의 `README.md` 및 `.github/FUNDING.yml`은 기존대로 유지한다.
 
 ---
 
@@ -947,7 +1108,7 @@ public static class ListOrderHelper
 
 ### 9.1 로깅 (`LoggingService`)
 - 의존성 없는 자체 비동기 파일 로거 (유계 큐 + 단일 소비 스레드).
-- 위치: `%LOCALAPPDATA%\WinHotKey\logs\winhotkey-yyyyMMdd.log` (동기화 폴더 오염 방지를 위해 포터블 모드에서도 기본 위치 고정; 디버그 필요 시 실행 폴더에 `portable-logs.flag`가 있으면 `.\logs\`).
+- 위치: `%LOCALAPPDATA%\WinHotKey\logs\winhotkey-yyyyMMdd.log` (동기화 폴더 오염 방지를 위해 포터블 모드에서도 기본 위치 고정; 비패키지 환경에서 디버그 필요 시 실행 폴더에 `portable-logs.flag`가 있으면 `.\logs\`, **(v1.3.4)** MSIX 스토어 모드에서는 `portable-logs.flag` 탐색을 생략하고 MSIX 가상화 `%LOCALAPPDATA%\WinHotKey\logs`로 고정).
 - 파일당 5MB 상한(롤링), 앱 기동 시 7일 지난 파일 비동기 삭제.
 - 형식: `2026-12-14T10:55:00.123+09:00 [INF] event.name key=value ...`
 - 주요 기록 이벤트: 시작·종료·저장 모드·버전(`INF`), `startup.complete elapsed_ms`(`INF`), `hotkey.register_failed`(`WRN`), `hotkey.dispatch_ms`(`DBG`), `launch.failed`(`WRN`), `path.status`(`INF`), `config.save_failed`/`recovered`/`corrupt`(`WRN`/`ERR`), `startup.reconcile`(`INF`), 미처리 예외(`ERR`).
@@ -982,6 +1143,116 @@ public static class ListOrderHelper
   - **조건부 자동 실행·`StartupApproved` 정리**: `CurUninstallStepChanged(usPostUninstall)`에서 `HKCU\...\Run\WinHotKey`가 현재 설치 경로(`{app}\WinHotKey.exe`)를 가리킬 때만 `Run`과 작업 관리자 `StartupApproved\Run\WinHotKey`를 함께 삭제(별도 포터블본 보호 + `Run` 부재 시 고아 `StartupApproved` 정리). 대화형 제거 시 사용자 데이터(`%APPDATA%\WinHotKey`, `%LOCALAPPDATA%\WinHotKey`) 삭제 여부 선택(기본 유지).
   - **다국어 마법사**: 한국어(`Korean.isl`) / 영어(`Default.isl`) 지원, 자동 실행 옵션을 별도 작업 그룹(`추가 설정:` / `Additional options:`)으로 분리.
 
+### 9.4 Microsoft Store MSIX 전용 패키징 (`F-22`, `scripts/build-msix.ps1`)
+**`v1.3.4`는 Microsoft Store 전용 공식 배포판**으로 빌드한다. **`v1.3.4` 소스코드와 `PRIVACY.md`는 GitHub 저장소(`main`)에 커밋·푸시해 백업·심사 일관성·개인정보처리방침 공개 URL을 확보하되, GitHub Releases에는 게시하지 않는다**(GitHub Releases는 `v1.3.3`을 유지하고 이후 `v1.4+` 기능 확장을 진행하며, 스토어 배포본도 버그 리포트·업데이트 요청 시 갱신).
+
+#### 1) 개발 환경 선행 요건 (로컬 MSIX 빌드 및 WACK 검증)
+- **Windows 11 SDK** (무료, `makeappx.exe`, `makepri.exe`, `signtool.exe` — 기본 경로 `C:\Program Files (x86)\Windows Kits\10\bin\10.0.*\x64\`)
+- **Windows App Certification Kit (WACK)** (`appcert.exe`, Windows 11 SDK 설치 구성 요소에 포함)
+- `scripts/build-msix.ps1`은 SDK 도구를 자동 탐색하며 미설치 시 명확한 설치 안내를 출력하고 종료한다.
+
+#### 2) 매니페스트 템플릿 (`packaging/msix/Package.appxmanifest.template`)
+Partner Center 신원 발급 전 로컬 사이드로드·WACK 검증과 실제 스토어 제출 빌드를 하나의 템플릿으로 분리(`Q-10`)한다.
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 rescap">
+
+  <Identity Name="{{IDENTITY_NAME}}"
+            Publisher="{{PUBLISHER}}"
+            Version="{{VERSION_4PART}}"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>{{DISPLAY_NAME}}</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop"
+                        MinVersion="10.0.19041.0"
+                        MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="WinHotKeyApp"
+                 Executable="WinHotKey.exe"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="{{DISPLAY_NAME}}"
+                          Description="Global keyboard and mouse hotkey launcher for folders, apps, URLs, and screen clicks."
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask"
+                        Executable="WinHotKey.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="WinHotKeyStartupTask"
+                            Enabled="false"
+                            DisplayName="{{DISPLAY_NAME}}" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
+```
+- `app.manifest`의 `asInvoker`·`PerMonitorV2`는 `runFullTrust` Desktop Bridge 환경에서 그대로 유효하며 WACK에 완전히 호환된다.
+- 네트워크 직접 통신이 없으므로 불필요한 `internetClient` 등 추가 Capability는 선언하지 않는다.
+
+#### 3) Microsoft Store 필수 시각 자산 (`packaging/msix/Assets/`, `scripts/generate-msix-assets.ps1`)
+자체 제작 폴더+번개 엠블럼(`#1890F0 → #005AB4` 둥근 배지 + 흰색 폴더 + 파란 번개)을 벡터 기반으로 고해상도 PNG 일괄 생성한다.
+> [!IMPORTANT]
+> **`PRI175` 중복 리소스 오류 방지 규칙**: `Assets\` 폴더에는 반드시 배율·크기 수식자가 붙은 파일(`*.scale-*.png`, `*.targetsize-*.png`, `*.altform-unplated_targetsize-*.png`)만 생성·배치하고, **무접미사 기본 파일(`StoreLogo.png` 등)을 중복 배치하지 않는다.** (`AppxManifest.xml`이 논리 경로 `Assets\StoreLogo.png`를 가리키고 `makepri.exe`가 `resources.pri`로 수식 파일들을 매핑한다.)
+| 자산 베이스명 | 생성 변형 | 용도 |
+| :--- | :--- | :--- |
+| `StoreLogo` | `scale-100` (50px), `scale-125` (63px), `scale-150` (75px), `scale-200` (100px), `scale-400` (200px) | Store 목록·설치 창 로고 |
+| `Square44x44Logo` | `scale-100/125/150/200/400` + `targetsize-16/24/32/48/256` + `altform-unplated_targetsize-*` + `altform-lightunplated_targetsize-*` | 시작 메뉴 목록·설정·작업표시줄 아이콘(다크/라이트 양쪽 배경판 제거) |
+| `Square150x150Logo` | `scale-100` (150px), `scale-125` (188px), `scale-150` (225px), `scale-200` (300px), `scale-400` (600px) | 시작 메뉴 기본 타일 |
+| `Wide310x150Logo` | `scale-100` (310×150), `scale-125` (388×188), `scale-150` (465×225), `scale-200` (620×300), `scale-400` (1240×600) | 와이드 타일·Store 배지 |
+
+#### 4) 패키징 파이프라인 (`scripts/build-msix.ps1`)
+1. **임시 스테이징(`%TEMP%\winhotkey-msix-staging\<guid>`)**: Google Drive 파일 잠금과 저장소 오염을 차단한다.
+2. **조건부 MSIX Publish (`PublishSingleFile=false`)**:
+   ```powershell
+   dotnet publish src/WinHotKey/WinHotKey.csproj -c Release -r win-x64 --self-contained true `
+     -p:IsMsixBuild=true `
+     -p:PublishSingleFile=false `
+     -p:PublishReadyToRun=true `
+     -p:DebugType=none `
+     -p:DebugSymbols=false `
+     -o $stagingDir
+   ```
+   - MSIX 컨테이너 자체가 ZIP 기반 압축 및 블록 맵 무결성을 제공하므로 `PublishSingleFile=false`가 이중 압축 방지·WACK 바이너리 검사 친화성·업데이트 델타 효율 면에서 정석이다.
+   - `portable.flag`와 **`README.txt`(GitHub용 포터블 안내 및 Ko-fi 후원 링크 포함)는 의도적으로 스테이징에서 제외**한다.
+   - `LICENSE.txt`·`THIRD-PARTY-NOTICES.txt`·`PRIVACY.md`·`Assets\*.png` 및 템플릿에서 치환한 **`AppxManifest.xml`**을 **`makepri.exe` 실행 전에** 스테이징 루트에 배치한다.
+3. **리소스 인덱스(`resources.pri`) 생성**:
+   - `makepri.exe createconfig /cf $priConfig /dq lang-ko-KR_scale-100 /pv 10.0.0 /o`
+   - `makepri.exe new /pr $stagingDir /cf $priConfig /mn $stagingDir\AppxManifest.xml /of $stagingDir\resources.pri /o`
+   - 생성 후 임시 `$priConfig` 파일은 스테이징 폴더 밖(또는 삭제)으로 정리한다.
+4. **MSIX 패키징**: `makeappx.exe pack /d $stagingDir /p $outputMsix /o`:
+   - **스토어 제출용(기본값)**: `dist/WinHotKey-1.3.4-x64.msix` (**미서명** 출력 — Partner Center 업로드 후 Microsoft가 공식 서명). 파라미터 `-IdentityName`, `-Publisher`, `-DisplayName`, `-PublisherDisplayName`으로 Partner Center 값 주입.
+   - **로컬 테스트/WACK용(`-DevSign`)**: `dist/WinHotKey-1.3.4-x64-dev.msix` (임시 개발 Identity `WinHotKey.Dev` / `CN=WinHotKeyDev` + 로컬 자체 서명 인증서로 `signtool.exe sign /fd SHA256` 서명 → 로컬 사이드로드 설치 및 `appcert.exe` 검증).
+5. **일반 개발 캐시 자동 복구 (`finally`)**: MSIX Publish 과정에서 `src/WinHotKey/obj/project.assets.json`이 `net10.0-windows10.0.19041.0`으로 갱신되므로, 스크립트 종료(`finally`) 시 `dotnet restore WinHotKey.sln`을 수행해 일반 개발·테스트(`net10.0-windows`)에서 `NETSDK1005` 오류가 발생하지 않도록 복구한다.
+6. **심사 문서 산출물**:
+   - 루트 `PRIVACY.md` (한/영 개인정보처리방침 — Partner Center Privacy Policy URL에 GitHub 공개 URL 등록)
+   - `docs/store-submission.md` (`runFullTrust`·`WH_MOUSE_LL`·`F-16` 1회 클릭 사유서, 한/영 스토어 설명·스크린샷 규격, WACK 검증 체크리스트)
+
 ---
 
 ## 10. 성능 측정 방법
@@ -994,7 +1265,7 @@ public static class ListOrderHelper
 | 유휴 CPU ≤ 0.5% | `typeperf "\Process(WinHotKey)\% Processor Time" -si 1 -sc 600` 평균 ÷ 논리 코어 수 | 10분 |
 | **(v1.3)** 마우스 훅 1000Hz 고속 이동 | 마우스 항목 1개 이상 활성 상태에서 1000Hz 마우스 연속 고속 이동 30초간 `typeperf` CPU 증가(≤ 1%) 및 `파일 열기` 모달 중 커서 끊김 0회 확인 (`T-31`) | 30초 × 3회 |
 | 시작 ≤ 1.5s | `Process.StartTime` → `startup.complete` 로그 시각 (Release, 로컬 폴더, 콜드 1회 + 웜 9회) | 10회 |
-| 배포 크기 (확정) | 릴리스 빌드별 ZIP(≤ 75MB) · 압축 해제 폴더(≤ 175MB) · `Setup.exe`(≤ 60MB) 크기 확인 (`Q-2` 확정) | 릴리스별 1회 |
+| 배포 크기 (확정) | 릴리스 빌드별 ZIP(≤ 75MB) · 압축 해제 폴더(≤ 175MB) · `Setup.exe`(≤ 60MB) 비회귀(`0 MB` 증가) 및 **(v1.3.4)** `MSIX`(≤ 90MB, 실측 후 확정) 크기 확인 (`Q-2` 확정) | 릴리스별 1회 |
 
 측정 결과는 `docs/perf-v1.0.md`에 기록한다.
 
@@ -1002,7 +1273,7 @@ public static class ListOrderHelper
 
 ## 11. 테스트 계획
 
-### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit — 15개 파일, 총 217개 케이스)
+### 11.1 단위 테스트 (`tests/WinHotKey.Tests`, xUnit — 16개 파일, 총 235개 케이스)
 | 테스트 파일 / 대상 | 케이스 수 | 주요 검증 내용 |
 | :--- | :---: | :--- |
 | `HotkeyValidatorTests` (`HotkeyValidator`) | 43 | PRD F-05 표 모든 행, 같은 키 재입력(`Unchanged`), 비활성 항목과 중복 |
@@ -1020,6 +1291,7 @@ public static class ListOrderHelper
 | `PathNormalizerAndDropClassifierTests` (`PathNormalizer`, `DropClassifier`) | 3 | 대소문자, 끝 `\`, 드라이브 루트, 환경 변수, 폴더/파일/`.lnk` 드롭 |
 | `MouseTriggerAndSchemaTests` (`MouseTriggerMatcher`, `SchemaV1ToV2Migration`, `HotkeyValidator`, `KeyFormatter`, `GlobalHotkeyService`) | 24 | 수식 키 없는 단독 `MButton`/`XButton1`/`XButton2` 차단, 좌/우클릭 차단, 다운/업 쌍 소비(수식 키 선해제 포함), `Win` 키 혼입 무시, `LLMHF_INJECTED` 필터, 훅 지연 생성/해제 및 녹화 가로채기 전달, `v1 → v2` 무손실 마이그레이션, `minAppVersion` 읽기 전용 안내, 한국어/영어 마우스 표기 |
 | `ListOrderAndResetTests` (`ListOrderHelper`, `BatchDeletePreviewFormatter`, `StartupDecision`, `AppVersionInfo`) | 19 | 단일/다중 선택 드래그 순서 변경(`MoveItems`), 자기 위치 드롭 무변경(`Changed=false`), 키보드 1칸 인접 이동(`MoveByStep` 연속·비연속·경계·빈 목록), 다중 삭제 미리보기 포맷(1개/2~5개/6개 이상/공백 폴백), 자동 실행 소유 경로 판정, 어셈블리 버전 단일 출처 확인 |
+| `MsixAndStoreComplianceTests` (`StartupTaskMapper`, `ConfigService`, `LoggingService`, `Strings`, `MainViewModel`) | 18 | `StartupTaskMapper` 5상태·차단 전이·공식 `ms-settings:startupapps` URI 전수 검증, `ConfigService` Store 모드(`overrideIsPackaged=true`, `portable.flag` 무시, `IsInCloudSyncFolder=false`), `LoggingService` Store 모드 `portable-logs.flag` 무시, `Strings`/`MainViewModel` 후원 키·외부 후원 URL·커맨드 미존재 및 신규 한/영 키·버전(`1.3.4`) 정합성 검증 |
 
 ### 11.2 수동 테스트 매트릭스
 | # | 시나리오 | 기대 결과 |
@@ -1034,7 +1306,7 @@ public static class ListOrderHelper
 | T-08 | 실행 중 재실행 — 일반 / `--minimized` / 빠른 연속 2회 실행 | 일반: 기존 창 앞으로 / `--minimized`: 창 없이 종료 / 연속 실행 경합 없음 |
 | T-09 | 드롭 — 폴더 여러 개, 폴더 `.lnk`, 파일, 중복 폴더 | 일괄 추가 / 실제 폴더 추가 / 무시 안내 / 기존 항목 강조 |
 | T-10 | `편집...`에서 다른 항목과 같은 경로로 변경 | 중복 안내, 저장 차단 |
-| T-11 | 일시 중지 상태에서 트레이 `빠른 열기` | 최대 10개 표시, 폴더 열림 |
+| T-11 | *(v1.0~v1.3.1 이력 — v1.3.2에서 트레이 메뉴 3항목 단순화로 제거)* 일시 중지 상태에서 트레이 `빠른 열기` | *(이력 보존)* 최대 10개 표시, 폴더 열림 |
 | T-12 | 일시 중지 중 다른 앱이 키 선점 → 재개 → `재시도` | 해당 항목만 `충돌`, 실패 건수 알림, 선점 해제 후 재시도 성공 |
 | T-13 | 작업 관리자 `시작 앱`에서 끈 뒤 창 열기 | 불일치 안내 |
 | T-14 | `config.json` 손상 / 본 파일·bak 모두 손상 | bak 복구 / corrupt 보존 후 초기 시작 |
@@ -1060,9 +1332,13 @@ public static class ListOrderHelper
 | T-34 | **(v1.3.2)** `Ctrl`·`Shift`·`Ctrl+A` 다중 선택(미지원 타입 포함) 후 `−` 버튼 및 `Delete` 키 일괄 삭제 + `Ctrl+클릭`으로 0개 선택 | 0개 선택 시 `−` 즉시 비활성화, 1개는 즉시 삭제 / 2개 이상은 대상 이름 미리보기(최대 5개+`외 N개`) 포함 확인 창(기본 `아니오`), 승인 시 전역 키보드·마우스 훅 일괄 해제 및 인접 항목 선택 |
 | T-35 | **(v1.3.2)** 단축키 녹화 중 `Delete` 입력 및 `HotkeyRecorderBox`·`편집...`·체크박스 포커스 상태에서 `Delete`·`Alt + ↑`/`↓` 입력 | 녹화 중에는 단축키만 해제(항목 유지), 비녹화 대화형 컨트롤 포커스에서는 항목 삭제·순서 이동이 발생하지 않음 |
 | T-36 | **(v1.3.2)** 창을 최대화·크게 늘리고 영어로 전환한 뒤 `⚙ → 설정 초기화...` 실행(취소 → 승인) + 별도 설치본 자동 실행 공존 확인 | `아니오` 기본 선택, 승인 시 모든 항목·전역 단축키/마우스 훅 해제·옵션 초기화·창이 즉시 Normal 740×490 중앙 복원(재실행 후 유지), 영어 UI 유지, 타 경로 설치본의 `Run`은 보호 |
-| T-37 | **(v1.3.2 `F-21`)** 표준 타이틀 바 Snap Layouts · 트레이 우클릭 메뉴(3항목) · 좌측 사이드바(옵션 2개) · `⚙` 팝업 하단 후원 버튼 시인성·한/영 전환 및 클릭 확인 | Snap Layouts 정상, 트레이 우클릭에 항목 목록 미노출(3항목만 표시), `⚙` 팝업 하단 `#0078D4` Fluent 강조 + 정중앙 ClearType 흰 글씨 버튼 시인성·`Tab` 포커스·한/영 전환·비-URL 툴팁 정상, 클릭 시 녹화 취소 후 UI 멈춤 없이 Ko-fi 오픈 |
+| T-37 | **(v1.3.2 `F-21` 이력)** 표준 타이틀 바 Snap Layouts · 트레이 우클릭 메뉴(3항목) · 좌측 사이드바(옵션 2개) · `⚙` 팝업 정리 확인 *(후원 버튼 제거 검증은 v1.3.4 `T-38`로 이관)* | Snap Layouts 정상, 트레이 우클릭에 항목 목록 미노출(3항목만 표시) |
+| T-38 | **(v1.3.4 `F-22`)** MSIX 사이드로드 실행 후 `⚙` 팝업 및 전체 UI 확인 + 항목 추가·재시작 저장 복원 | 외부 후원 버튼·결제 링크 0개, 좌측 배지 `스토어 모드`/`Store Mode` 표시(동기화 안내·경로 불일치 배너 미표시), MSIX 가상화 `%APPDATA%\WinHotKey\config.json` 정상 저장·복원 |
+| T-39 | **(v1.3.4 `F-22`)** MSIX `StartupTask` 로그인 자동 시작 + Windows 설정에서 시작 앱 끔(`DisabledByUser`) → 체크 클릭 → `[시작 앱 설정 열기]`에서 다시 켬 → 창 복귀 + `F-20` 설정 초기화 | 로그인 시 창 없이 트레이 조용히 시작(`ActivationKind.StartupTask`), `DisabledByUser` 체크 클릭 시 체크 복원·안내·`[시작 앱 설정 열기]` 버튼 표시, Windows 설정에서 켠 뒤 메인 창 복귀 시 체크박스 자동 갱신·안내 사라짐, `F-20` 초기화 시 `StartupTask.Disable()` 적용(타 비패키지 `Run` 무영향) |
+| T-40 | **(v1.3.4 `F-22`)** MSIX `runFullTrust` 환경에서 중복 실행(단일 인스턴스), 전역 키보드·마우스 측면·휠 단축키(`F-17`), 화면 클릭(`F-16`) 실동작 | 중복 실행 시 기존 창 포커스(`SingleInstanceService`), 전역 키보드·마우스 단축키 및 `SendInput` 화면 클릭이 비패키지와 동일하게 정상 동작 |
+| T-41 | **(v1.3.4 `F-22`)** 로컬 사이드로드 설치·제거(가상화 데이터 정리) + WACK(`appcert.exe`) 인증 검사 + 기존 포터블·`Setup.exe` 비회귀·크기 확인 | MSIX 제거 시 가상화 설정·로그 OS 자동 정리, WACK 핵심 테스트 통과, `WinHotKey-1.3.4-x64.msix` ≤ 90MB, 비패키지 빌드 테스트 전수 통과 및 용량 증가 `0 MB` 확인 |
 
-> PRD의 v1.0 DoD는 T-01~T-20, v1.2 DoD는 T-23~T-26, v1.3 DoD는 T-27~T-32, v1.3.2 DoD는 T-33~T-37을 실기 검증 항목으로 지정한다. T-21, T-22는 Phase 3 추가 검증 항목이다.
+> PRD의 v1.0 DoD는 T-01~T-20, v1.2 DoD는 T-23~T-26, v1.3 DoD는 T-27~T-32, v1.3.2 DoD는 T-33~T-37, **v1.3.4 DoD는 T-38~T-41**을 실기 검증 항목으로 지정한다. T-21, T-22는 Phase 3 추가 검증 항목이다.
 
 ---
 
@@ -1080,7 +1356,9 @@ public static class ListOrderHelper
 | **R-8** | **(v1.3)** `Alt + 마우스 뒤로/앞으로/휠 클릭` 실행 후 대상 앱 메뉴바 포커스 누수 (`Q-6`) | T-29 실측 (Chrome·메모장·탐색기) | 메뉴 마스킹 키(`VK 0xE8` 다운/업 주입) 적용, 미해결 시 `Alt` 조합 경고/대안 마스킹 검토 |
 | **R-9** | **(v1.3)** `WH_MOUSE_LL` 훅 타임아웃·커서 버벅임 (모달·1000Hz 마우스·절전 복귀) | T-31 실측 | UI 스레드 완전 분리(`DedicatedMouseHookThread`) + 절전/잠금 복귀 시 훅 자가 재설치 |
 | **R-10** | **(v1.3)** 녹화 가로채기 훅이 경고 모달 또는 창 닫기 조작을 방해 | T-27 + `PendingConfirm` 실측 | ✅ `WH_MOUSE_LL` 녹화 가로채기로 전환 + `PendingConfirm`·모든 이탈 경로에서 즉시 `EndRecordingMouseIntercept()` 강제 |
-| **R-11** | **(v1.3.2)** `ListBox` 드래그 순서 변경과 더블클릭·다중 선택·외부 파일 드롭 간 이벤트 충돌 | T-33 + T-34 실측 | 내부 전용 포맷 분리 + ≥ 6px 드래그 임계값 + 대화형 자식 컨트롤 제외 + `Run` 등 `ContentElement` 안전 탐색 |
+| **R-11** | **(v1.3.2)** `ListBox` 드래그 순서 변경과 더블클릭·다중 선택·외부 파일 드롭 간 이벤트 충돌 | T-33 + T-34 실측 | ✅ 내부 전용 포맷 분리 + ≥ 6px 드래그 임계값 + 대화형 자식 컨트롤 제외 + `Run` 등 `ContentElement` 안전 탐색 |
+| **R-12** | **(v1.3.4)** MSIX `runFullTrust` 컨테이너에서 `SingleInstanceService` Mutex/Named Pipe ACL · `WH_MOUSE_LL` · `SendInput` 동작 제약 | T-40 로컬 사이드로드 실측 | Named Pipe `CurrentUserOnly` 폴백 점검 및 `Package.appxmanifest` 권한 재확인 |
+| **R-13** | **(v1.3.4)** Microsoft Store 심사 시 `runFullTrust`·`WH_MOUSE_LL`·`F-16` 1회 클릭 소명 요구 또는 `WinHotKey` 앱 이름 선점 | `docs/store-submission.md` 사전 준비 + Partner Center 제출 심사 | 비연사 1회 클릭·훅 자동 해제·무통신·MIT 공개 저장소 근거로 소명; 앱 이름 선점 시 `WinHotKey Launcher` 등 대체 표시명 주입(`Package.appxmanifest.template`) |
 
 ---
 
@@ -1097,4 +1375,6 @@ public static class ListOrderHelper
 | 1.7 | 2026-12-16 | **Rev 1.6 비판적 검토 및 PRD Rev 1.13 정합화 반영**: ① §8.7을 §8.6 뒤로 재배치(`8.4 → 8.5 → 8.6 → 8.7` 정상화) ② `F-20` `StartAtLogin` 직접 대입 금지(타 설치본 `Run` 삭제 차단) + `DisableIfOwnedByCurrentPath`/`Reconcile(false)` `Task.Run` 백그라운드 실행 후 `ApplyStartupReconciliation` 반영(UI 스레드 `File.Exists` 블로킹 제거) + `ResetWindowBoundsHandler` `WindowState = Normal` 선행 적용 + `_isReadOnly` `NotifyCanExecuteChangedFor(ResetAllSettingsCommand)` 명시 ③ `F-18` `Alt + ↑`/`↓` `PreviewKeyDown` 확정·간격 보존 1칸 스왑(`MoveByStep`)·이동 후 `ListBoxItem.Focus()` 복원·`Keyboard.Modifiers == None` 오드래그 차단·보류 클릭 수동 포커스·45ms 자동 스크롤 스로틀·스크롤바 여백 보정·가상화 안전 판정 명시 ④ `F-19` `Keyboard.FocusedElement` 동시 검사 + `Core/BatchDeletePreviewFormatter.cs` 순수 분리 ⑤ §2·§4.5·§5.1·§5.3·§7.4의 구 `Mouse.Capture`/`IsMouseSideButton`/`MapMouseXButton` 잔재를 현행 `MButton`+`WH_MOUSE_LL` 녹화 가로채기로 전면 동기화 및 §1·§3.1·§3.4·§11.1·§11.2 현행화 |
 | 1.8 | 2026-12-16 | **v1.3.1 컨셉 정합성 검토 반영 ([PRD.md](./PRD.md) Rev 1.14 동기화)**: ① §8.4 `F-21` 반영 — `WindowChrome` 커스텀 타이틀 바 제거 및 OS 표준 Windows 11 타이틀 바(Snap Layouts·고대비·접근성) 복원, 좌측 사이드바 저장 모드 배지 아래 절제된 무채색 Fluent 후원 버튼(`Sidebar.Sponsor` 한/영 전환·기본 `FocusVisualStyle`·비-URL 툴팁) 배치, `OpenSponsorPageCommand`의 `CancelActiveRecordingIfAny()` + `Task.Run` 백그라운드 실행 및 미사용 `SettingsPopup.Sponsor` 키 정리 ② 어셈블리 메타데이터 기반 런타임 버전 단일 출처화(§2.1·§8.4) ③ §9.3 GitHub Releases 설치형+포터블 2종 동시 배포 명문화 ④ `T-37` 추가 및 `R-8` 휠 클릭 문구 정합화 |
 | 1.9 | 2026-12-16 | **v1.3.2 실기 피드백 반영 ([PRD.md](./PRD.md) Rev 1.15 동기화)**: ① §8.3 트레이 우클릭 메뉴에서 `빠른 열기` 항목 목록 제거(3항목 단순화) ② §8.4 `새 창 중복 허용` UI(사이드바·`EditItemDialog`) 제거 및 추후 `explorer.exe /n`·`.lnk` 해석 보강 후 재도입 맥락 기록 ③ §8.4 `F-21` `⚙` 설정 팝업 하단 Ko-fi 버튼 정중앙 고대비 검은 글씨(`#111111`) 확정 및 `T-33`·`T-37` 갱신 |
-| **1.10** | 2026-12-16 | **v1.3.3 URL 항목 1줄 말줄임 + 전체 URL 줄바꿈 툴팁 반영 ([PRD.md](./PRD.md) Rev 1.16 동기화)** 및 `<Version>1.3.3</Version>` 갱신 |
+| 1.10 | 2026-12-16 | **v1.3.3 URL 항목 1줄 말줄임 + 전체 URL 줄바꿈 툴팁 반영 ([PRD.md](./PRD.md) Rev 1.16 동기화)** 및 `<Version>1.3.3</Version>` 갱신 |
+| 1.11 | 2026-12-16 | **v1.3.4 `F-22` Microsoft Store 전용 MSIX 공식 배포판 · 앱 내 후원 버튼 제거 기술 설계 반영 ([PRD.md](./PRD.md) Rev 1.19 동기화)**: ① §2·§2.1 조건부 `<IsMsixBuild>` (`net10.0-windows` 기본 유지 / MSIX 시 `net10.0-windows10.0.19041.0` + `MSIX_PACKAGED`, 기존 배포 크기 증가 `0 MB`) ② §3.4·§3.5·§7.1·§8.8 `PackageIdentityInterop`(`GetCurrentPackageFullName`, Zero WinRT)·`StorageMode.Store`·`ActivationKind.StartupTask` 조용한 트레이 시작 ③ §8.2·§8.4·§8.8 비동기 `IStartupService` 추상화 + `MsixStartupService` + 순수 `Core/StartupTaskMapper.cs`(5상태) + `[시작 앱 설정 열기]`(`Task.Run` → `ms-settings:startupapps`) + `OnWindowActivated` 단일 비행 스로틀 자동 동기화 + `F-20` 초기화 연동 및 앱 내 외부 후원 UI 완전 제거 ④ §9.4 MSIX 패키징 파이프라인(`Package.appxmanifest.template`·시각 자산 생성·`build-msix.ps1`·`PRIVACY.md`·`docs/store-submission.md`) ⑤ §10(`MSIX ≤ 90MB`)·§11.1(`MsixAndStoreComplianceTests`)·§11.2(`T-38`~`T-41`)·§12(`R-12`·`R-13`) 추가 |
+| **1.12** | 2026-12-16 | **PRD↔TRD 최종 교차 점검 일괄 반영 ([PRD.md](./PRD.md) Rev 1.20 동기화)**: ① §9.4 안 A(GitHub `main` 보관·Releases 미게시), `PRI175` 방지(무접미사 기본 PNG 미생성)·`AppxManifest.xml` 선행 배치·`-p:DebugSymbols=false`·`README.txt`(Ko-fi 링크 포함) 의도적 제외·`makepri.exe` 정확 인자·`finally` `dotnet restore WinHotKey.sln` 복구 명시 ② §8.8 `ToggleStartAtLoginAsync` `try/catch/finally` 예외 원복·잠금 해제 보장 ③ §8.4 최소 창(`640×420`) 사이드바 겹침 방지 규격(3줄 이내·컴팩트 버튼), 후원 버튼 이력 표기, `PRD §3.7` 절 번호 수정 ④ §6.1·§8.6·§11.2(`T-11`) 구 트레이 `빠른 열기` 이력 표기 정리 |

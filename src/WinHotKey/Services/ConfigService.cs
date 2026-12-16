@@ -1,6 +1,7 @@
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
 using WinHotKey.Core.Localization;
+using WinHotKey.Native;
 
 namespace WinHotKey.Services;
 
@@ -8,6 +9,7 @@ public enum StorageMode
 {
     Portable,
     Standard,
+    Store,
 }
 
 public enum ReadOnlyReasonKind
@@ -41,6 +43,7 @@ public sealed class ConfigService : IDisposable
     private readonly IEnumerable<IConfigMigration>? _migrations;
     private readonly string _baseDirectory;
     private readonly string _standardConfigDir;
+    private readonly bool _isPackaged;
 
     private readonly object _saveLock = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -65,7 +68,8 @@ public sealed class ConfigService : IDisposable
         LoggingService? logger = null,
         string? overrideBaseDir = null,
         string? overrideStandardDir = null,
-        IEnumerable<IConfigMigration>? migrations = null)
+        IEnumerable<IConfigMigration>? migrations = null,
+        bool? overrideIsPackaged = null)
     {
         _writer = writer ?? new AtomicFileWriter();
         _logger = logger;
@@ -73,18 +77,30 @@ public sealed class ConfigService : IDisposable
         _baseDirectory = overrideBaseDir ?? AppContext.BaseDirectory;
         _standardConfigDir = overrideStandardDir
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinHotKey");
+        _isPackaged = overrideIsPackaged ?? PackageIdentityInterop.IsPackaged;
     }
 
     public ConfigLoadInfo InitializeAndLoad()
     {
         // 1. 저장 모드 결정 (시작 시 1회 확정)
-        var hasPortableFlag = File.Exists(Path.Combine(_baseDirectory, "portable.flag"));
-        var hasLocalConfig = File.Exists(Path.Combine(_baseDirectory, "config.json"));
+        string configDir;
+        if (_isPackaged)
+        {
+            Mode = StorageMode.Store;
+            configDir = _standardConfigDir;
+            IsInCloudSyncFolder = false;
+        }
+        else
+        {
+            var hasPortableFlag = File.Exists(Path.Combine(_baseDirectory, "portable.flag"));
+            var hasLocalConfig = File.Exists(Path.Combine(_baseDirectory, "config.json"));
 
-        Mode = (hasPortableFlag || hasLocalConfig) ? StorageMode.Portable : StorageMode.Standard;
-        var configDir = Mode == StorageMode.Portable ? _baseDirectory : _standardConfigDir;
+            Mode = (hasPortableFlag || hasLocalConfig) ? StorageMode.Portable : StorageMode.Standard;
+            configDir = Mode == StorageMode.Portable ? _baseDirectory : _standardConfigDir;
+            IsInCloudSyncFolder = PathNormalizer.IsLikelyCloudSyncPath(configDir);
+        }
+
         ConfigPath = Path.Combine(configDir, "config.json");
-        IsInCloudSyncFolder = PathNormalizer.IsLikelyCloudSyncPath(configDir);
 
         // 2. 쓰기 가능 여부 확인
         var writable = TestDirectoryWritable(configDir, out var writeError);

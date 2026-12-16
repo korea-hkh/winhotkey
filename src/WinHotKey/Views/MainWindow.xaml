@@ -19,40 +19,6 @@
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
-
-        <!-- F-21: 설정 팝업용 Windows 11 Fluent 강조 후원 버튼 (DropShadowEffect 제거로 ClearType 선명도 유지) -->
-        <Style x:Key="KofiPopupButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#0078D4" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="BorderBrush" Value="#24000000" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,0" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="RootBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Stretch"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#106EBE" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#005A9E" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
     <!-- 메인 2단 컨텐츠 영역 (OS 표준 Windows 11 타이틀 바 유지 — Snap Layouts · 고대비 · 접근성) -->
@@ -64,7 +30,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- 좌측 사이드바 (HotKey 1.5 2단 구조 계승) -->
-        <Grid Grid.Column="0" Margin="18,22,18,18">
+        <Grid Grid.Column="0" Margin="18,16,18,14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -72,7 +38,7 @@
             </Grid.RowDefinitions>
 
             <!-- 상단 자체 제작 앱 엠블럼 & 버전 -->
-            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,8,0,0">
+            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,4,0,0">
                 <Border Width="96"
                         Height="96"
                         CornerRadius="24"
@@ -125,17 +91,17 @@
 
                 <CheckBox Content="{Binding [Option.StartAtLogin], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
                           IsChecked="{Binding StartAtLogin, Mode=TwoWay}"
-                          IsEnabled="{Binding CanEdit}"
+                          IsEnabled="{Binding CanToggleStartAtLogin}"
                           FontSize="12.5"
-                          Margin="0,0,0,6"
+                          Margin="0,0,0,4"
                           AutomationProperties.Name="{Binding [Option.StartAtLogin.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
 
-                <TextBlock Text="{Binding [Startup.DisabledByTaskManager], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
+                <TextBlock Text="{Binding StartupNoticeText, Mode=OneWay}"
                            Foreground="#C42B1C"
                            FontSize="11"
                            TextWrapping="Wrap"
-                           Margin="22,0,0,8"
-                           Visibility="{Binding IsStartupDisabledByTaskManager, Converter={StaticResource BoolToVis}}" />
+                           Margin="22,0,0,6"
+                           Visibility="{Binding HasStartupNotice, Converter={StaticResource BoolToVis}}" />
 
                 <Border Background="#160078D4"
                         BorderBrush="#440078D4"
@@ -1006,49 +972,6 @@
                                                    Foreground="#C42B1C"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
-                                </Button>
-
-                                <!-- F-21: 설정 팝업 하단 Ko-fi 후원 버튼 -->
-                                <Border Height="1" Background="#28808080" Margin="0,9,0,9" />
-
-                                <Button Style="{StaticResource KofiPopupButtonStyle}"
-                                        HorizontalAlignment="Stretch"
-                                        Click="OnOpenSponsorFromPopupClick"
-                                        ToolTip="{Binding [SettingsPopup.Sponsor.Tooltip], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
-                                        AutomationProperties.Name="{Binding [SettingsPopup.Sponsor.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
-                                    <Grid VerticalAlignment="Center">
-                                        <Viewbox Width="18"
-                                                 Height="15"
-                                                 HorizontalAlignment="Left"
-                                                 VerticalAlignment="Center">
-                                            <Canvas Width="24" Height="20">
-                                                <!-- 컵 손잡이 -->
-                                                <Path Stroke="#2B2B2B"
-                                                      StrokeThickness="2.1"
-                                                      Fill="Transparent"
-                                                      Data="M 16.5,5.5 C 20.5,5.5 21.5,8 21.5,10 C 21.5,12 20,14 16.5,14" />
-                                                <Path Stroke="White"
-                                                      StrokeThickness="1.1"
-                                                      Fill="Transparent"
-                                                      Data="M 16.5,5.5 C 20.5,5.5 21.5,8 21.5,10 C 21.5,12 20,14 16.5,14" />
-                                                <!-- 컵 본체 -->
-                                                <Path Fill="White"
-                                                      Stroke="#2B2B2B"
-                                                      StrokeThickness="1.6"
-                                                      Data="M 2.5,4.2 L 16.5,4.2 L 16.5,12.2 C 16.5,15.8 13.8,17.8 9.5,17.8 C 5.2,17.8 2.5,15.8 2.5,12.2 Z" />
-                                                <!-- 중앙 하트 -->
-                                                <Path Fill="#FF5E5B"
-                                                      Data="M 9.5,14.6 C 9.5,14.6 5.7,12.1 5.7,9.6 C 5.7,8.3 6.7,7.4 7.8,7.4 C 8.6,7.4 9.2,7.9 9.5,8.5 C 9.8,7.9 10.4,7.4 11.2,7.4 C 12.3,7.4 13.3,8.3 13.3,9.6 C 13.3,12.1 9.5,14.6 9.5,14.6 Z" />
-                                            </Canvas>
-                                        </Viewbox>
-                                        <TextBlock Text="{Binding [SettingsPopup.Sponsor], Source={x:Static loc:Strings.Instance}, Mode=OneWay}"
-                                                   FontSize="12.5"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="White"
-                                                   TextAlignment="Center"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
                                 </Button>
                                 </StackPanel>
                             </Border>

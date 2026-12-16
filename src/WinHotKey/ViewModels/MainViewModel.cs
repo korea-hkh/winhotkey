@@ -21,7 +21,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly LaunchCoordinator _launchCoordinator;
     private readonly PathHealthService _pathHealthService;
     private readonly ConfigService _configService;
-    private readonly StartupService _startupService;
+    private readonly IStartupService _startupService;
     private readonly TrayIconService _trayService;
     private readonly InstalledAppsService _installedAppsService;
     private readonly OsdFeedbackService _osdService;
@@ -39,6 +39,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _suppressStartAtLoginCallback;
     private bool _suppressSettingCallbacks;
     private bool _isResettingSettings;
+    private int _startupRefreshInFlight;
+    private long _lastStartupRefreshTicks;
+    private StartupNoticeKind _startupNoticeKind;
+    private bool _hasStartupStatusInlineFeedback;
     private bool _disposed;
 
     public ObservableCollection<HotkeyItemViewModel> Items { get; } = [];
@@ -65,6 +69,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
+    [NotifyPropertyChangedFor(nameof(CanToggleStartAtLogin))]
     [NotifyCanExecuteChangedFor(nameof(AddFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(AddAppFileCommand))]
     [NotifyCanExecuteChangedFor(nameof(AddUrlCommand))]
@@ -96,6 +101,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isStartupDisabledByTaskManager;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleStartAtLogin))]
+    private bool _isUpdatingStartAtLogin;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleStartAtLogin))]
+    private bool _isStartupPolicyLocked;
+
+    [ObservableProperty]
+    private string? _startupNoticeText;
+
+    [ObservableProperty]
+    private bool _hasStartupNotice;
+
+    [ObservableProperty]
+    private bool _showOpenStartupSettingsButton;
+
+    [ObservableProperty]
     private bool _hasStartupPathMismatch;
 
     [ObservableProperty]
@@ -116,9 +138,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _activeCountSummary = Strings.Format("Summary.Active", 0);
 
-    public const string SponsorUrl = "https://ko-fi.com/hankh855";
-
     public bool CanEdit => !IsReadOnly;
+    public bool CanToggleStartAtLogin => CanEdit && !IsUpdatingStartAtLogin && !IsStartupPolicyLocked;
     public bool IsRecordingActive => _recordingSession.State == RecordingState.Recording;
     public bool IsKorean => Strings.Instance.IsKorean;
     public bool IsEnglish => Strings.Instance.IsEnglish;
@@ -137,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
     public Func<IReadOnlyList<string>, bool>? ConfirmBatchDeleteHandler { get; set; }
     public Func<bool>? ConfirmResetSettingsHandler { get; set; }
+    public Func<bool>? ConfirmOpenStartupSettingsHandler { get; set; }
     public Action? ResetWindowBoundsHandler { get; set; }
     public Action<IReadOnlyList<HotkeyItemViewModel>, HotkeyItemViewModel?>? SyncSelectionAfterReorderHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
@@ -148,7 +170,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         LaunchCoordinator launchCoordinator,
         PathHealthService pathHealthService,
         ConfigService configService,
-        StartupService startupService,
+        IStartupService startupService,
         TrayIconService trayService,
         InstalledAppsService installedAppsService,
         OsdFeedbackService osdService,
@@ -239,6 +261,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StorageModeBadge = GetStorageModeBadgeText();
         ReadOnlyBannerText = BuildReadOnlyBannerText();
         ReadOnlyReason = ReadOnlyBannerText;
+        UpdateStartupNoticeText();
         UpdateActiveCountSummary();
         RebuildFilteredInstalledApps();
         _trayService.RefreshLocalization();
@@ -264,10 +287,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return ReadOnlyReason;
     }
 
-    private string GetStorageModeBadgeText() =>
-        _storageMode == StorageMode.Portable
-            ? Strings.Get("Storage.Portable")
-            : Strings.Get("Storage.Standard");
+    private string GetStorageModeBadgeText() => _storageMode switch
+    {
+        StorageMode.Portable => Strings.Get("Storage.Portable"),
+        StorageMode.Store => Strings.Get("Storage.Store"),
+        _ => Strings.Get("Storage.Standard"),
+    };
 
     partial void OnAppSearchQueryChanged(string value)
     {
@@ -416,27 +441,126 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _suppressStartAtLoginCallback = true;
         try
         {
-            StartAtLogin = snapshot.IsEnabledInRegistry;
+            StartAtLogin = snapshot.IsEnabledInOs;
         }
         finally
         {
             _suppressStartAtLoginCallback = false;
         }
 
-        IsStartupDisabledByTaskManager = snapshot.IsDisabledByTaskManager;
-        HasStartupPathMismatch = snapshot.ActionTaken == StartupReconcileAction.ShowMismatchBanner;
-        StartupMismatchPath = snapshot.MismatchedRegisteredPath;
+        ApplyStartupNoticeFields(
+            snapshot.IsDisabledByTaskManager,
+            snapshot.NoticeKind,
+            snapshot.ShowOpenSettingsButton,
+            snapshot.IsPolicyLocked);
+
+        if (_startupService.IsStoreManaged)
+        {
+            HasStartupPathMismatch = false;
+            StartupMismatchPath = null;
+        }
+        else
+        {
+            HasStartupPathMismatch = snapshot.ActionTaken == StartupReconcileAction.ShowMismatchBanner;
+            StartupMismatchPath = snapshot.MismatchedRegisteredPath;
+        }
     }
 
-    public void RefreshStartupTaskManagerState()
+    public Task RefreshStartupStateAsync(bool force = false)
     {
-        IsStartupDisabledByTaskManager = _startupService.IsDisabledByTaskManager();
+        if (_disposed || IsUpdatingStartAtLogin || _isResettingSettings)
+            return Task.CompletedTask;
+
+        var now = Environment.TickCount64;
+        if (!force && (now - _lastStartupRefreshTicks) < 500)
+            return Task.CompletedTask;
+
+        if (Interlocked.CompareExchange(ref _startupRefreshInFlight, 1, 0) != 0)
+            return Task.CompletedTask;
+
+        _lastStartupRefreshTicks = now;
+        var dispatcher = Application.Current?.Dispatcher;
+
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var snapshot = await _startupService.RefreshStatusAsync().ConfigureAwait(false);
+                void ApplyOnUi()
+                {
+                    if (_disposed || IsUpdatingStartAtLogin || _isResettingSettings)
+                        return;
+
+                    if (_startupService.IsStoreManaged)
+                    {
+                        ApplyStartupReconciliation(snapshot);
+                        if (!IsReadOnly && _config.Settings.StartAtLogin != snapshot.IsEnabledInOs)
+                        {
+                            _config.Settings.StartAtLogin = snapshot.IsEnabledInOs;
+                            _configService.RequestSave(_config);
+                        }
+                    }
+                    else
+                    {
+                        ApplyStartupNoticeFields(
+                            snapshot.IsDisabledByTaskManager,
+                            snapshot.NoticeKind,
+                            snapshot.ShowOpenSettingsButton,
+                            snapshot.IsPolicyLocked);
+                    }
+                }
+
+                if (dispatcher is not null)
+                    _ = dispatcher.BeginInvoke(ApplyOnUi);
+                else
+                    ApplyOnUi();
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("startup.refresh_failed", $"ex=\"{ex.Message}\"");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _startupRefreshInFlight, 0);
+            }
+        });
     }
 
     public void OnWindowActivated()
     {
-        RefreshStartupTaskManagerState();
+        _ = RefreshStartupStateAsync();
         _pathHealthService.CheckAllOnWindowActivated(_config.Items);
+    }
+
+    private void ApplyStartupNoticeFields(
+        bool isDisabledByTaskManager,
+        StartupNoticeKind noticeKind,
+        bool showOpenSettingsButton,
+        bool isPolicyLocked)
+    {
+        IsStartupDisabledByTaskManager = isDisabledByTaskManager;
+        _startupNoticeKind = noticeKind;
+        ShowOpenStartupSettingsButton = showOpenSettingsButton;
+        IsStartupPolicyLocked = isPolicyLocked;
+        UpdateStartupNoticeText();
+
+        if (noticeKind == StartupNoticeKind.None && _hasStartupStatusInlineFeedback)
+        {
+            ClearInlineFeedback();
+        }
+    }
+
+    private void UpdateStartupNoticeText()
+    {
+        StartupNoticeText = _startupNoticeKind switch
+        {
+            StartupNoticeKind.DisabledByTaskManager => Strings.Get("Startup.DisabledByTaskManager"),
+            StartupNoticeKind.DisabledByUserInSettings => Strings.Get("Startup.DisabledByUserInSettings"),
+            StartupNoticeKind.DisabledByPolicy => Strings.Get("Startup.DisabledByPolicy"),
+            StartupNoticeKind.EnabledByPolicy => Strings.Get("Startup.EnabledByPolicy"),
+            _ => null,
+        };
+        HasStartupNotice = !string.IsNullOrWhiteSpace(StartupNoticeText);
     }
 
     public void TogglePause()
@@ -519,7 +643,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_suppressStartAtLoginCallback) return;
 
-        if (IsReadOnly)
+        if (IsReadOnly || IsStartupPolicyLocked || IsUpdatingStartAtLogin)
         {
             _suppressStartAtLoginCallback = true;
             try
@@ -533,16 +657,55 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _ = ToggleStartAtLoginAsync(value);
+    }
+
+    private async Task ToggleStartAtLoginAsync(bool requestedValue)
+    {
+        IsUpdatingStartAtLogin = true;
         try
         {
-            _startupService.SetEnabled(value);
-            _config.Settings.StartAtLogin = value;
+            var result = await _startupService.SetEnabledAsync(requestedValue);
+            if (_disposed) return;
+
+            _suppressStartAtLoginCallback = true;
+            try
+            {
+                StartAtLogin = result.EffectiveEnabled;
+            }
+            finally
+            {
+                _suppressStartAtLoginCallback = false;
+            }
+
+            _config.Settings.StartAtLogin = result.EffectiveEnabled;
             HasStartupPathMismatch = false;
             StartupMismatchPath = null;
-            IsStartupDisabledByTaskManager = _startupService.IsDisabledByTaskManager();
+            ApplyStartupNoticeFields(
+                isDisabledByTaskManager: result.NoticeKind != StartupNoticeKind.None,
+                noticeKind: result.NoticeKind,
+                showOpenSettingsButton: result.ShowOpenSettingsButton,
+                isPolicyLocked: result.IsPolicyLocked);
+
             _configService.RequestSave(_config);
 
-            if (value && ShowCloudSyncNotice)
+            if (result.WasBlockedByUserOrPolicy)
+            {
+                if (result.NoticeKind == StartupNoticeKind.DisabledByUserInSettings)
+                {
+                    var shouldOpen = ConfirmOpenStartupSettingsHandler?.Invoke() ?? true;
+                    if (shouldOpen)
+                    {
+                        OpenStartupSettings();
+                        SetStartupInlineFeedback(Strings.Get("Feedback.StartupDisabledByUser"), isError: false);
+                    }
+                }
+                else
+                {
+                    SetStartupInlineFeedback(Strings.Get("Feedback.StartupDisabledByPolicy"), isError: true);
+                }
+            }
+            else if (result.EffectiveEnabled && ShowCloudSyncNotice)
             {
                 SetInlineFeedback(Strings.Get("Feedback.StartupCloudWarning"), isError: false);
             }
@@ -550,7 +713,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Warn("startup.toggle_failed", $"ex=\"{ex.Message}\"");
-            SetInlineFeedback(Strings.Format("Feedback.StartupToggleFailed", ex.Message), isError: true);
+            if (!_disposed)
+            {
+                _suppressStartAtLoginCallback = true;
+                try
+                {
+                    StartAtLogin = !requestedValue;
+                }
+                finally
+                {
+                    _suppressStartAtLoginCallback = false;
+                }
+                SetInlineFeedback(Strings.Format("Feedback.StartupToggleFailed", ex.Message), isError: true);
+            }
+        }
+        finally
+        {
+            IsUpdatingStartAtLogin = false;
         }
     }
 
@@ -931,26 +1110,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void OpenSponsorPage()
+    private void OpenStartupSettings()
     {
         CancelActiveRecordingIfAny();
         var dispatcher = Application.Current?.Dispatcher;
+        const string uri = StartupTaskMapper.StartupSettingsUri;
 
         _ = Task.Run(() =>
         {
             try
             {
-                using var _ = Process.Start(new ProcessStartInfo(SponsorUrl) { UseShellExecute = true });
+                _logger.Info("startup.open_settings", $"uri=\"{uri}\"");
+                using var _ = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
             }
             catch (Exception ex)
             {
-                _logger.Warn("sponsor.open_failed", $"ex=\"{ex.Message}\"");
+                _logger.Warn("startup.open_settings_failed", $"ex=\"{ex.Message}\"");
                 if (dispatcher is not null)
                 {
-                    dispatcher.BeginInvoke(() =>
+                    _ = dispatcher.BeginInvoke(() =>
                     {
                         if (!_disposed)
-                            SetInlineFeedback(Strings.Format("Feedback.SponsorOpenFailed", ex.Message), isError: true);
+                            SetInlineFeedback(Strings.Format("Feedback.OpenStartupSettingsFailed", ex.Message), isError: true);
                     });
                 }
             }
@@ -1015,12 +1196,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _logger.Info("settings.reset", $"language={_config.Settings.Language}");
 
         var dispatcher = Application.Current?.Dispatcher;
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             string? startupError = null;
             try
             {
-                _startupService.DisableIfOwnedByCurrentPath();
+                await _startupService.DisableIfOwnedByCurrentPathAsync().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1031,7 +1212,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StartupStatusSnapshot? snapshot = null;
             try
             {
-                snapshot = _startupService.Reconcile(false);
+                snapshot = await _startupService.ReconcileAsync(false).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1841,8 +2022,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetInlineFeedback(string? message, bool isError)
     {
+        _hasStartupStatusInlineFeedback = false;
         InlineFeedback = message;
         IsInlineFeedbackError = isError;
+    }
+
+    private void SetStartupInlineFeedback(string message, bool isError)
+    {
+        InlineFeedback = message;
+        IsInlineFeedbackError = isError;
+        _hasStartupStatusInlineFeedback = true;
+    }
+
+    private void ClearInlineFeedback()
+    {
+        _hasStartupStatusInlineFeedback = false;
+        InlineFeedback = null;
+        IsInlineFeedbackError = false;
     }
 
     public void Dispose()

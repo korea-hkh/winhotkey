@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         _viewModel.ConfirmWarningDialogHandler = ShowConfirmWarningDialog;
         _viewModel.ConfirmBatchDeleteHandler = ShowConfirmBatchDeleteDialog;
         _viewModel.ConfirmResetSettingsHandler = ShowConfirmResetSettingsDialog;
+        _viewModel.ConfirmOpenStartupSettingsHandler = ShowConfirmOpenStartupSettingsDialog;
         _viewModel.ResetWindowBoundsHandler = ResetWindowToDefaultBounds;
         _viewModel.SyncSelectionAfterReorderHandler = SyncSelectionAfterReorder;
         _viewModel.ScrollToItemHandler = item => ItemsListBox.ScrollIntoView(item);
@@ -333,13 +334,6 @@ public partial class MainWindow : Window
             _viewModel.ResetAllSettingsCommand.Execute(null);
     }
 
-    private void OnOpenSponsorFromPopupClick(object sender, RoutedEventArgs e)
-    {
-        SettingsMenuPopup.IsOpen = false;
-        if (_viewModel.OpenSponsorPageCommand.CanExecute(null))
-            _viewModel.OpenSponsorPageCommand.Execute(null);
-    }
-
     private bool ShowConfirmBatchDeleteDialog(IReadOnlyList<string> itemNames)
     {
         var message = BatchDeletePreviewFormatter.Format(itemNames);
@@ -363,6 +357,19 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);
+
+        return result == MessageBoxResult.Yes;
+    }
+
+    private bool ShowConfirmOpenStartupSettingsDialog()
+    {
+        var result = MessageBox.Show(
+            this,
+            Strings.Get("Dialog.StartupSettings.Message"),
+            Strings.Get("Dialog.StartupSettings.Title"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information,
+            MessageBoxResult.Yes);
 
         return result == MessageBoxResult.Yes;
     }

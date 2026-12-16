@@ -3,13 +3,7 @@ using WinHotKey.Core;
 
 namespace WinHotKey.Services;
 
-public sealed record StartupStatusSnapshot(
-    bool IsEnabledInRegistry,
-    bool IsDisabledByTaskManager,
-    StartupReconcileAction ActionTaken,
-    string? MismatchedRegisteredPath);
-
-public sealed class StartupService
+public sealed class StartupService : IStartupService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupApprovedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -18,6 +12,8 @@ public sealed class StartupService
     private readonly LoggingService? _logger;
     private readonly string _currentExePath;
 
+    public bool IsStoreManaged => false;
+
     public StartupService(LoggingService? logger = null, string? overrideExePath = null)
     {
         _logger = logger;
@@ -25,6 +21,40 @@ public sealed class StartupService
             ?? Environment.ProcessPath
             ?? Path.Combine(AppContext.BaseDirectory, "WinHotKey.exe");
     }
+
+    public Task<StartupStatusSnapshot> ReconcileAsync(bool configStartAtLoginIntent, Action<bool>? syncConfigIntent = null) =>
+        Task.Run(() => Reconcile(configStartAtLoginIntent, syncConfigIntent));
+
+    public Task<StartupStatusSnapshot> RefreshStatusAsync() =>
+        Task.Run(() =>
+        {
+            var disabledByTaskManager = IsDisabledByTaskManager();
+            var registeredRaw = ReadRunValue();
+            return new StartupStatusSnapshot(
+                IsEnabledInOs: !string.IsNullOrWhiteSpace(registeredRaw),
+                IsDisabledByTaskManager: disabledByTaskManager,
+                ActionTaken: StartupReconcileAction.NoneChecked,
+                MismatchedRegisteredPath: null,
+                NoticeKind: disabledByTaskManager ? StartupNoticeKind.DisabledByTaskManager : StartupNoticeKind.None,
+                ShowOpenSettingsButton: false,
+                IsPolicyLocked: false);
+        });
+
+    public Task<StartupToggleResult> SetEnabledAsync(bool enabled) =>
+        Task.Run(() =>
+        {
+            SetEnabled(enabled);
+            var disabledByTaskManager = IsDisabledByTaskManager();
+            return new StartupToggleResult(
+                EffectiveEnabled: enabled,
+                NoticeKind: disabledByTaskManager ? StartupNoticeKind.DisabledByTaskManager : StartupNoticeKind.None,
+                ShowOpenSettingsButton: false,
+                IsPolicyLocked: false,
+                WasBlockedByUserOrPolicy: false);
+        });
+
+    public Task<bool> DisableIfOwnedByCurrentPathAsync() =>
+        Task.Run(DisableIfOwnedByCurrentPath);
 
     public StartupStatusSnapshot Reconcile(bool configStartAtLoginIntent, Action<bool>? syncConfigIntent = null)
     {
@@ -55,10 +85,13 @@ public sealed class StartupService
 
         var disabledByTaskManager = IsDisabledByTaskManager();
         return new StartupStatusSnapshot(
-            IsEnabledInRegistry: decision.IsCheckedInUi,
+            IsEnabledInOs: decision.IsCheckedInUi,
             IsDisabledByTaskManager: disabledByTaskManager,
             ActionTaken: decision.Action,
-            MismatchedRegisteredPath: decision.MismatchedRegisteredPath);
+            MismatchedRegisteredPath: decision.MismatchedRegisteredPath,
+            NoticeKind: disabledByTaskManager ? StartupNoticeKind.DisabledByTaskManager : StartupNoticeKind.None,
+            ShowOpenSettingsButton: false,
+            IsPolicyLocked: false);
     }
 
     public void SetEnabled(bool enabled)

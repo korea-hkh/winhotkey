@@ -18,7 +18,7 @@ public partial class App : Application
     private GlobalHotkeyService? _hotkeyService;
     private LaunchCoordinator? _launchCoordinator;
     private PathHealthService? _pathHealthService;
-    private StartupService? _startupService;
+    private IStartupService? _startupService;
     private InstalledAppsService? _installedAppsService;
     private OsdFeedbackService? _osdService;
     private TrayIconService? _trayService;
@@ -36,8 +36,10 @@ public partial class App : Application
 
         base.OnStartup(e);
 
-        // 1. 명령줄 파싱 (--minimized)
-        var isMinimized = e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+        // 1. 명령줄 파싱 (--minimized) 및 (v1.3.4 MSIX) ActivationKind.StartupTask 판별
+        var isMinimized =
+            e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase))
+            || IsStartupTaskActivation();
 
         // 2~3. 단일 인스턴스 판정 + Named Pipe 서버 즉시 시작
         _singleInstance = new SingleInstanceService();
@@ -55,7 +57,7 @@ public partial class App : Application
 
         // 4. 로거 시작
         _logger = new LoggingService();
-        _logger.Info("app.start", $"version={AppVersionInfo.Current} minimized={isMinimized}");
+        _logger.Info("app.start", $"version={AppVersionInfo.Current} minimized={isMinimized} packaged={PackageIdentityInterop.IsPackaged}");
 
         // 5. 설정 저장 모드 결정 및 로드/복구 + UI 언어 초기화
         _configService = new ConfigService(logger: _logger);
@@ -96,7 +98,7 @@ public partial class App : Application
             () => _mainViewModel?.GetModelSnapshot() ?? [],
             _installedAppsService);
 
-        _startupService = new StartupService(_logger);
+        _startupService = CreateStartupService(_logger);
 
         // 8. 시스템 트레이 아이콘
         _trayService = new TrayIconService(
@@ -146,13 +148,13 @@ public partial class App : Application
         _pathHealthService.CheckAll(loadInfo.Config.Items);
 
         var startAtLoginIntent = loadInfo.Config.Settings.StartAtLogin;
-        _ = Task.Run(() => _startupService.Reconcile(
+        _ = _startupService.ReconcileAsync(
                 startAtLoginIntent,
                 syncVal => Dispatcher.BeginInvoke(() =>
                 {
                     loadInfo.Config.Settings.StartAtLogin = syncVal;
                     _configService?.RequestSave(loadInfo.Config);
-                })))
+                }))
             .ContinueWith(
                 t =>
                 {
@@ -162,7 +164,36 @@ public partial class App : Application
                 TaskScheduler.Default);
 
         startupSw.Stop();
-        _logger.Info("startup.complete", $"elapsed_ms={startupSw.ElapsedMilliseconds} mode={loadInfo.Mode}");
+        _logger.Info("startup.complete", $"elapsed_ms={startupSw.ElapsedMilliseconds} mode={loadInfo.Mode} packaged={PackageIdentityInterop.IsPackaged}");
+    }
+
+    private static bool IsStartupTaskActivation()
+    {
+#if MSIX_PACKAGED
+        if (!PackageIdentityInterop.IsPackaged)
+            return false;
+
+        try
+        {
+            var args = global::Windows.ApplicationModel.AppInstance.GetActivatedEventArgs();
+            return args?.Kind == global::Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
+        }
+        catch
+        {
+            return false;
+        }
+#else
+        return false;
+#endif
+    }
+
+    private static IStartupService CreateStartupService(LoggingService logger)
+    {
+#if MSIX_PACKAGED
+        if (PackageIdentityInterop.IsPackaged)
+            return new MsixStartupService(MsixStartupService.DefaultTaskId, logger);
+#endif
+        return new StartupService(logger);
     }
 
     private void ShowMainWindow()
