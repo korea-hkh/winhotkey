@@ -1,4 +1,4 @@
-WinHotKey v1.3.0 — Windows 전역 폴더·앱·URL·화면 클릭 단축키 런처 (Portable / Installer)
+WinHotKey v1.3.1 — Windows 전역 폴더·앱·URL·화면 클릭 단축키 런처 (Portable / Installer)
 ========================================================================
 
 1. 개요
@@ -49,10 +49,10 @@ WinHotKey는 Windows 11(x64) 시스템 트레이에 상주하며, 등록해 둔 
 
 4. 설치형 / 포터블 모드 및 파일 위치
 --------------------------------------
-- 설치형 (WinHotKey-1.3.0-Setup.exe):
+- 설치형 (WinHotKey-1.3.1-Setup.exe):
   관리자 권한 없이 현재 사용자 영역(%LOCALAPPDATA%\Programs\WinHotKey)에 설치되며,
   표준 모드로 동작해 설정을 '%APPDATA%\WinHotKey\config.json'에 저장합니다.
-- 포터블 (WinHotKey-1.3.0-win-x64.zip):
+- 포터블 (WinHotKey-1.3.1-win-x64.zip):
   실행 폴더에 'portable.flag' 또는 'config.json'이 있으면 포터블 모드로 동작하며
   설정은 실행 폴더의 'config.json'에 저장됩니다.
 - 동기화 폴더(Google Drive, OneDrive) 오염 방지를 위해 로그는 기본적으로 아래 경로에 기록됩니다:
@@ -86,3 +86,4 @@ v1.3 배포본(설치 파일 및 포터블 빌드)은 코드 서명이 적용되
   사용자에게 있습니다 (자세한 내용은 동봉된 LICENSE.txt 참고).
 - 동봉된 .NET 런타임·CommunityToolkit.Mvvm·Inno Setup 등 오픈소스 구성요소의 라이선스 고지는
   THIRD-PARTY-NOTICES.txt에서 확인할 수 있습니다.
+- 개발자 응원하기 (Ko-fi): https://ko-fi.com/hankh855

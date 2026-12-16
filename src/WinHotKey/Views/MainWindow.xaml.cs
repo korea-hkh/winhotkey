@@ -306,6 +306,29 @@ public partial class MainWindow : Window
             _viewModel.ImportConfigCommand.Execute(null);
     }
 
+    private void OnOpenSponsorFromTitleBarClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.OpenSponsorPageCommand.CanExecute(null))
+            _viewModel.OpenSponsorPageCommand.Execute(null);
+    }
+
+    private void OnMinimizeWindowClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeRestoreWindowClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void OnCloseWindowClick(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
     private void OnAddButtonClick(object sender, RoutedEventArgs e)
     {
         if (_viewModel.IsReadOnly) return;

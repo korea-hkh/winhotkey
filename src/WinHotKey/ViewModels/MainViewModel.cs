@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -115,11 +116,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _activeCountSummary = Strings.Format("Summary.Active", 0);
 
+    public const string SponsorUrl = "https://ko-fi.com/hankh855";
+
     public bool CanEdit => !IsReadOnly;
     public bool IsRecordingActive => _recordingSession.State == RecordingState.Recording;
     public bool IsKorean => Strings.Instance.IsKorean;
     public bool IsEnglish => Strings.Instance.IsEnglish;
-    public string AppVersionText => "WinHotKey 1.3";
+    public string AppVersionText => "WinHotKey 1.3.1";
     public LaunchMode EffectiveDefaultLaunchMode =>
         AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
 
@@ -810,6 +813,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void DismissCloudSyncNotice()
     {
         ShowCloudSyncNotice = false;
+    }
+
+    [RelayCommand]
+    private void OpenSponsorPage()
+    {
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(SponsorUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("sponsor.open_failed", $"ex=\"{ex.Message}\"");
+            SetInlineFeedback(Strings.Format("Feedback.SponsorOpenFailed", ex.Message), isError: true);
+        }
     }
 
     [RelayCommand]

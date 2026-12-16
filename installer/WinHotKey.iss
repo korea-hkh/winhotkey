@@ -1,8 +1,8 @@
 ﻿; WinHotKey Inno Setup 6 Installer Script (F-15: Per-user Installer)
-; Build via: iscc /DAppVersion=1.3.0 /DSourceDir="..\dist\_stage_installer" /DOutputDir="..\dist" installer\WinHotKey.iss
+; Build via: iscc /DAppVersion=1.3.1 /DSourceDir="..\dist\_stage_installer" /DOutputDir="..\dist" installer\WinHotKey.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.3.1"
 #endif
 
 #ifndef SourceDir

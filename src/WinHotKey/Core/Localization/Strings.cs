@@ -165,6 +165,8 @@ public sealed class Strings : INotifyPropertyChanged
         ["SettingsPopup.Export.Auto"] = "설정 내보내기",
         ["SettingsPopup.Import"] = "설정 가져오기 (JSON)...",
         ["SettingsPopup.Import.Auto"] = "설정 가져오기",
+        ["SettingsPopup.Sponsor"] = "개발자 응원하기 (Ko-fi)",
+        ["SettingsPopup.Sponsor.Auto"] = "개발자 후원 페이지 열기",
 
         // Key display names (v1.3 mouse side/middle buttons)
         ["Key.MouseMiddle"] = "마우스 휠 클릭",
@@ -319,6 +321,7 @@ public sealed class Strings : INotifyPropertyChanged
         ["Feedback.ImportSkippedDup"] = "중복 {0}개 제외",
         ["Feedback.ImportClearedHotkeys"] = "충돌·차단 단축키 {0}개 해제",
         ["Feedback.ImportRejectedUnsafe"] = "유효하지 않은 항목 {0}개 차단",
+        ["Feedback.SponsorOpenFailed"] = "후원 페이지를 열지 못했습니다: {0}",
         ["Feedback.ReadOnlyDrop"] = "읽기 전용 모드에서는 항목을 추가할 수 없습니다.",
         ["Feedback.DropFolders"] = "{0}개 폴더",
         ["Feedback.DropApps"] = "{0}개 응용프로그램",
@@ -456,6 +459,8 @@ public sealed class Strings : INotifyPropertyChanged
         ["SettingsPopup.Export.Auto"] = "Export settings",
         ["SettingsPopup.Import"] = "Import settings (JSON)...",
         ["SettingsPopup.Import.Auto"] = "Import settings",
+        ["SettingsPopup.Sponsor"] = "Support the developer (Ko-fi)",
+        ["SettingsPopup.Sponsor.Auto"] = "Open developer support page",
 
         // Key display names (v1.3 mouse side/middle buttons)
         ["Key.MouseMiddle"] = "Mouse Middle",
@@ -610,6 +615,7 @@ public sealed class Strings : INotifyPropertyChanged
         ["Feedback.ImportSkippedDup"] = "{0} duplicate(s) skipped",
         ["Feedback.ImportClearedHotkeys"] = "{0} conflicting/blocked shortcut(s) cleared",
         ["Feedback.ImportRejectedUnsafe"] = "{0} invalid item(s) blocked",
+        ["Feedback.SponsorOpenFailed"] = "Could not open support page: {0}",
         ["Feedback.ReadOnlyDrop"] = "Cannot add items in read-only mode.",
         ["Feedback.DropFolders"] = "{0} folder(s)",
         ["Feedback.DropApps"] = "{0} app(s)",
