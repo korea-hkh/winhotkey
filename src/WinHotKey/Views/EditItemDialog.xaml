@@ -16,8 +16,6 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="{Binding [EditDialog.Label.Name], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" FontWeight="SemiBold" Margin="0,0,0,6" />
@@ -47,25 +45,15 @@
                     Click="OnBrowseClick" />
         </Grid>
 
-        <TextBlock x:Name="LaunchModeLabel" Grid.Row="4" Text="{Binding [EditDialog.Label.LaunchMode], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <ComboBox x:Name="LaunchModeComboBox"
-                  Grid.Row="5"
-                  Margin="0,0,0,10"
-                  AutomationProperties.Name="{Binding [EditDialog.LaunchMode.Auto], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
-            <ComboBoxItem Tag="" Content="{Binding [EditDialog.LaunchMode.Default], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
-            <ComboBoxItem Tag="focusExisting" Content="{Binding [EditDialog.LaunchMode.Focus], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
-            <ComboBoxItem Tag="newWindow" Content="{Binding [EditDialog.LaunchMode.NewWindow], Source={x:Static loc:Strings.Instance}, Mode=OneWay}" />
-        </ComboBox>
-
         <TextBlock x:Name="ErrorTextBlock"
-                   Grid.Row="6"
+                   Grid.Row="4"
                    Foreground="#D13438"
                    FontSize="12"
                    TextWrapping="Wrap"
                    Visibility="Collapsed"
                    Margin="0,0,0,12" />
 
-        <StackPanel Grid.Row="7"
+        <StackPanel Grid.Row="5"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Margin="0,6,0,0">

@@ -59,8 +59,12 @@ public sealed class LocalizationTests
         Assert.Equal("Settings", Strings.Get("SettingsPopup.Title", AppLanguage.English));
         Assert.Equal("로그인 시 자동 실행", Strings.Get("Option.StartAtLogin", AppLanguage.Korean));
         Assert.Equal("Start at login", Strings.Get("Option.StartAtLogin", AppLanguage.English));
-        Assert.Contains("Ko-fi", Strings.Get("SettingsPopup.Sponsor", AppLanguage.Korean));
-        Assert.Contains("Ko-fi", Strings.Get("SettingsPopup.Sponsor", AppLanguage.English));
+        Assert.Equal("개발자를 응원해주세요!", Strings.Get("SettingsPopup.Sponsor", AppLanguage.Korean));
+        Assert.Equal("Support the developer!", Strings.Get("SettingsPopup.Sponsor", AppLanguage.English));
+        Assert.Contains("Ko-fi", Strings.Get("SettingsPopup.Sponsor.Tooltip", AppLanguage.Korean));
+        Assert.Contains("Ko-fi", Strings.Get("SettingsPopup.Sponsor.Tooltip", AppLanguage.English));
+        Assert.Equal("설정 초기화...", Strings.Get("SettingsPopup.Reset", AppLanguage.Korean));
+        Assert.Equal("Reset settings...", Strings.Get("SettingsPopup.Reset", AppLanguage.English));
         Assert.Equal("https://ko-fi.com/hankh855", WinHotKey.ViewModels.MainViewModel.SponsorUrl);
     }
 

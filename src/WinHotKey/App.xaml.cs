@@ -55,7 +55,7 @@ public partial class App : Application
 
         // 4. 로거 시작
         _logger = new LoggingService();
-        _logger.Info("app.start", $"version=1.3.1 minimized={isMinimized}");
+        _logger.Info("app.start", $"version={AppVersionInfo.Current} minimized={isMinimized}");
 
         // 5. 설정 저장 모드 결정 및 로드/복구 + UI 언어 초기화
         _configService = new ConfigService(logger: _logger);
@@ -100,7 +100,6 @@ public partial class App : Application
 
         // 8. 시스템 트레이 아이콘
         _trayService = new TrayIconService(
-            quickOpenProvider: () => _mainViewModel?.GetQuickOpenEntries() ?? [],
             isPausedProvider: () => _mainViewModel?.IsUserPaused ?? false);
 
         // 9. ViewModel 구성 및 이벤트 배선
@@ -125,7 +124,6 @@ public partial class App : Application
         _hotkeyService.VolumeDeviceChanged += () => _pathHealthService.NotifyVolumeDeviceChanged();
 
         _trayService.OpenSettingsRequested += ShowMainWindow;
-        _trayService.QuickOpenRequested += item => _mainViewModel.HandleQuickOpen(item);
         _trayService.TogglePauseRequested += () => _mainViewModel.TogglePause();
         _trayService.ExitRequested += ExplicitExit;
 

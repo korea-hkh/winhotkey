@@ -12,6 +12,7 @@ public partial class EditItemDialog : Window
     private readonly IEnumerable<HotkeyItemModel> _allItems;
     private readonly Guid _editingId;
     private readonly string _itemType;
+    private readonly string? _preservedLaunchMode;
     private readonly bool _isAddUrlMode;
     private readonly bool _focusPathField;
 
@@ -34,6 +35,7 @@ public partial class EditItemDialog : Window
     {
         InitializeComponent();
         _itemType = itemType;
+        _preservedLaunchMode = currentLaunchMode;
         _isAddUrlMode = isAddUrlMode;
         _focusPathField = focusPathField;
         _allItems = allItems;
@@ -44,8 +46,6 @@ public partial class EditItemDialog : Window
             Title = _isAddUrlMode ? Strings.Get("EditDialog.Title.AddUrl") : Strings.Get("EditDialog.Title.EditUrl");
             PathLabelTextBlock.Text = Strings.Get("EditDialog.Label.UrlPath");
             BrowseButton.Visibility = Visibility.Collapsed;
-            LaunchModeLabel.Visibility = Visibility.Collapsed;
-            LaunchModeComboBox.Visibility = Visibility.Collapsed;
         }
         else if (IsApp)
         {
@@ -55,7 +55,6 @@ public partial class EditItemDialog : Window
 
         NameTextBox.Text = currentName;
         PathTextBox.Text = currentPath;
-        SelectLaunchMode(currentLaunchMode);
         Loaded += (_, _) =>
         {
             var focusTarget = (_isAddUrlMode || _focusPathField) ? PathTextBox : NameTextBox;
@@ -167,24 +166,8 @@ public partial class EditItemDialog : Window
 
         ResultName = name;
         ResultPath = path;
-        var selectedTag = (LaunchModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        ResultLaunchMode = string.IsNullOrWhiteSpace(selectedTag) ? null : selectedTag;
+        ResultLaunchMode = _preservedLaunchMode;
         DialogResult = true;
-    }
-
-    private void SelectLaunchMode(string? currentLaunchMode)
-    {
-        var target = currentLaunchMode ?? string.Empty;
-        foreach (var obj in LaunchModeComboBox.Items)
-        {
-            if (obj is ComboBoxItem item &&
-                string.Equals(item.Tag as string ?? string.Empty, target, StringComparison.OrdinalIgnoreCase))
-            {
-                LaunchModeComboBox.SelectedItem = item;
-                return;
-            }
-        }
-        LaunchModeComboBox.SelectedIndex = 0;
     }
 
     private void ShowError(string message)

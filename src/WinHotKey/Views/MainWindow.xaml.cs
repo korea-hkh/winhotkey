@@ -5,6 +5,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using WinHotKey.Core;
 using WinHotKey.Core.Config;
@@ -18,11 +20,25 @@ namespace WinHotKey.Views;
 
 public partial class MainWindow : Window
 {
+    private const string InternalReorderDataFormat = "WinHotKey.InternalReorderItemIds";
+    private const double MinReorderDragDistance = 6.0;
+    private const double AutoScrollEdgeMargin = 26.0;
+    private const double AutoScrollPixelStep = 24.0;
+    private const double AutoScrollItemStep = 1.0;
+    private const long AutoScrollPixelThrottleMs = 45;
+    private const long AutoScrollItemThrottleMs = 75;
+
     private readonly MainViewModel _viewModel;
     private readonly Action _onHiddenToTrayFirstTime;
     private bool _allowClose;
     private long _lastAddPopupClosedTicks;
     private long _lastSettingsPopupClosedTicks;
+    private bool _isSyncingListSelection;
+    private bool _isInternalReordering;
+    private Point? _reorderDragStartPoint;
+    private HotkeyItemViewModel? _reorderDragCandidateItem;
+    private HotkeyItemViewModel? _pendingCollapseSelectionItem;
+    private long _lastAutoScrollTicks;
 
     public MainWindow(MainViewModel viewModel, Action onHiddenToTrayFirstTime)
     {
@@ -44,14 +60,18 @@ public partial class MainWindow : Window
         _viewModel.ImportConfigDialogHandler = ShowImportConfigDialog;
         _viewModel.ChooseImportModeHandler = ShowChooseImportModeDialog;
         _viewModel.ConfirmWarningDialogHandler = ShowConfirmWarningDialog;
+        _viewModel.ConfirmBatchDeleteHandler = ShowConfirmBatchDeleteDialog;
+        _viewModel.ConfirmResetSettingsHandler = ShowConfirmResetSettingsDialog;
+        _viewModel.ResetWindowBoundsHandler = ResetWindowToDefaultBounds;
+        _viewModel.SyncSelectionAfterReorderHandler = SyncSelectionAfterReorder;
         _viewModel.ScrollToItemHandler = item => ItemsListBox.ScrollIntoView(item);
         _viewModel.RecordingCaptureChangedHandler = OnRecordingCaptureChanged;
 
-        // 톱니바퀴 버튼 오른쪽 끝에 맞춰 바로 위에 팝업 표시 (MenuDropAlignment 무관)
+        // 톱니바퀴 버튼 오른쪽 끝에 맞춰 바로 위에 팝업 표시 (그림자 여백 10,6,10,12 보정, MenuDropAlignment 무관)
         SettingsMenuPopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
         {
-            var x = targetSize.Width - popupSize.Width;
-            var y = -popupSize.Height - 6;
+            var x = targetSize.Width - popupSize.Width + 10;
+            var y = -popupSize.Height + 6;
             return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
         };
 
@@ -306,27 +326,477 @@ public partial class MainWindow : Window
             _viewModel.ImportConfigCommand.Execute(null);
     }
 
-    private void OnOpenSponsorFromTitleBarClick(object sender, RoutedEventArgs e)
+    private void OnResetSettingsFromPopupClick(object sender, RoutedEventArgs e)
     {
+        SettingsMenuPopup.IsOpen = false;
+        if (_viewModel.ResetAllSettingsCommand.CanExecute(null))
+            _viewModel.ResetAllSettingsCommand.Execute(null);
+    }
+
+    private void OnOpenSponsorFromPopupClick(object sender, RoutedEventArgs e)
+    {
+        SettingsMenuPopup.IsOpen = false;
         if (_viewModel.OpenSponsorPageCommand.CanExecute(null))
             _viewModel.OpenSponsorPageCommand.Execute(null);
     }
 
-    private void OnMinimizeWindowClick(object sender, RoutedEventArgs e)
+    private bool ShowConfirmBatchDeleteDialog(IReadOnlyList<string> itemNames)
     {
-        WindowState = WindowState.Minimized;
+        var message = BatchDeletePreviewFormatter.Format(itemNames);
+        var result = MessageBox.Show(
+            this,
+            message,
+            Strings.Get("Dialog.BatchDelete.Title"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+
+        return result == MessageBoxResult.Yes;
     }
 
-    private void OnMaximizeRestoreWindowClick(object sender, RoutedEventArgs e)
+    private bool ShowConfirmResetSettingsDialog()
     {
-        WindowState = WindowState == WindowState.Maximized
-            ? WindowState.Normal
-            : WindowState.Maximized;
+        var result = MessageBox.Show(
+            this,
+            Strings.Get("Dialog.ResetSettings.Message"),
+            Strings.Get("Dialog.ResetSettings.Title"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+
+        return result == MessageBoxResult.Yes;
     }
 
-    private void OnCloseWindowClick(object sender, RoutedEventArgs e)
+    private void ResetWindowToDefaultBounds()
     {
-        Close();
+        // 최대화 상태에서 RestoreBounds 오염을 막기 위해 반드시 WindowState = Normal 선행
+        WindowState = WindowState.Normal;
+
+        const double defaultWidth = 740;
+        const double defaultHeight = 490;
+        var workArea = SystemParameters.WorkArea;
+        Width = defaultWidth;
+        Height = defaultHeight;
+        Left = workArea.Left + Math.Max(0, (workArea.Width - defaultWidth) / 2.0);
+        Top = workArea.Top + Math.Max(0, (workArea.Height - defaultHeight) / 2.0);
+    }
+
+    private void SyncSelectionAfterReorder(
+        IReadOnlyList<HotkeyItemViewModel> selectedItems,
+        HotkeyItemViewModel? focusTarget)
+    {
+        _isSyncingListSelection = true;
+        try
+        {
+            ItemsListBox.SelectedItems.Clear();
+            foreach (var item in selectedItems)
+            {
+                if (ItemsListBox.Items.Contains(item))
+                    ItemsListBox.SelectedItems.Add(item);
+            }
+        }
+        finally
+        {
+            _isSyncingListSelection = false;
+        }
+
+        if (focusTarget is null || !ItemsListBox.Items.Contains(focusTarget))
+            return;
+
+        ItemsListBox.ScrollIntoView(focusTarget);
+        ItemsListBox.UpdateLayout();
+
+        if (ItemsListBox.ItemContainerGenerator.ContainerFromItem(focusTarget) is ListBoxItem container)
+        {
+            container.BringIntoView();
+            container.Focus();
+            Keyboard.Focus(container);
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (ItemsListBox.ItemContainerGenerator.ContainerFromItem(focusTarget) is ListBoxItem deferred)
+                {
+                    deferred.BringIntoView();
+                    deferred.Focus();
+                    Keyboard.Focus(deferred);
+                }
+            });
+        }
+    }
+
+    private void OnItemsListBoxSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isSyncingListSelection) return;
+        _viewModel.UpdateSelectedItems(ItemsListBox.SelectedItems.OfType<HotkeyItemViewModel>());
+    }
+
+    private void OnItemsListBoxPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        ResetReorderDragState();
+
+        if (_viewModel.IsReadOnly ||
+            _viewModel.IsRecordingActive ||
+            e.ClickCount != 1 ||
+            Keyboard.Modifiers != ModifierKeys.None)
+        {
+            return;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        var listBoxItem = FindAncestor<ListBoxItem>(source);
+        if (listBoxItem is null || listBoxItem.DataContext is not HotkeyItemViewModel item)
+            return;
+
+        if (IsInteractiveDescendant(source, listBoxItem))
+            return;
+
+        _reorderDragStartPoint = e.GetPosition(ItemsListBox);
+        _reorderDragCandidateItem = item;
+
+        // 이미 다중 선택된 항목 중 하나를 클릭할 때 즉시 축소하지 않고 드래그 여부를 기다리되 키보드 포커스는 유지
+        if (ItemsListBox.SelectedItems.Count > 1 && listBoxItem.IsSelected)
+        {
+            _pendingCollapseSelectionItem = item;
+            listBoxItem.Focus();
+            Keyboard.Focus(listBoxItem);
+            e.Handled = true;
+        }
+    }
+
+    private void OnItemsListBoxPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_reorderDragStartPoint is null || _reorderDragCandidateItem is null || _isInternalReordering)
+            return;
+
+        if (e.LeftButton != MouseButtonState.Pressed || _viewModel.IsReadOnly || _viewModel.IsRecordingActive)
+        {
+            ResetReorderDragState();
+            return;
+        }
+
+        var currentPos = e.GetPosition(ItemsListBox);
+        var delta = currentPos - _reorderDragStartPoint.Value;
+        var minX = Math.Max(MinReorderDragDistance, SystemParameters.MinimumHorizontalDragDistance);
+        var minY = Math.Max(MinReorderDragDistance, SystemParameters.MinimumVerticalDragDistance);
+
+        if (Math.Abs(delta.X) < minX && Math.Abs(delta.Y) < minY)
+            return;
+
+        var selectedSet = ItemsListBox.SelectedItems.OfType<HotkeyItemViewModel>().ToHashSet();
+        Guid[] movingIds = selectedSet.Contains(_reorderDragCandidateItem) && selectedSet.Count > 0
+            ? _viewModel.Items.Where(selectedSet.Contains).Select(x => x.Id).ToArray()
+            : [_reorderDragCandidateItem.Id];
+
+        if (movingIds.Length == 0)
+        {
+            ResetReorderDragState();
+            return;
+        }
+
+        var data = new DataObject(InternalReorderDataFormat, movingIds);
+        _isInternalReordering = true;
+        _pendingCollapseSelectionItem = null;
+        try
+        {
+            DragDrop.DoDragDrop(ItemsListBox, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            _isInternalReordering = false;
+            HideReorderInsertionLine();
+            ResetReorderDragState();
+        }
+    }
+
+    private void OnItemsListBoxPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pendingCollapseSelectionItem is { } collapseItem && !_isInternalReordering)
+        {
+            SyncSelectionAfterReorder([collapseItem], collapseItem);
+            _viewModel.UpdateSelectedItems([collapseItem]);
+        }
+
+        ResetReorderDragState();
+    }
+
+    private void OnItemsListBoxDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(InternalReorderDataFormat))
+            return;
+
+        e.Handled = true;
+
+        if (_viewModel.IsReadOnly || _viewModel.IsRecordingActive)
+        {
+            e.Effects = DragDropEffects.None;
+            HideReorderInsertionLine();
+            return;
+        }
+
+        e.Effects = DragDropEffects.Move;
+        var pos = e.GetPosition(ItemsListBox);
+        TryAutoScrollListBox(pos);
+
+        var (_, lineY) = CalculateReorderDropTarget(pos);
+        ShowReorderInsertionLine(lineY);
+    }
+
+    private void OnItemsListBoxDragLeave(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(InternalReorderDataFormat))
+            return;
+
+        var pos = e.GetPosition(ItemsListBox);
+        if (pos.X < 0 || pos.Y < 0 || pos.X > ItemsListBox.ActualWidth || pos.Y > ItemsListBox.ActualHeight)
+            HideReorderInsertionLine();
+    }
+
+    private void OnItemsListBoxDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(InternalReorderDataFormat))
+            return;
+
+        e.Handled = true;
+        HideReorderInsertionLine();
+
+        if (_viewModel.IsReadOnly || _viewModel.IsRecordingActive)
+            return;
+
+        if (e.Data.GetData(InternalReorderDataFormat) is not Guid[] movingIds || movingIds.Length == 0)
+            return;
+
+        var (insertBeforeIndex, _) = CalculateReorderDropTarget(e.GetPosition(ItemsListBox));
+        _viewModel.ReorderItems(movingIds, insertBeforeIndex);
+    }
+
+    private void OnItemsListBoxPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Alt &&
+            e.Key == Key.System &&
+            (e.SystemKey is Key.Up or Key.Down))
+        {
+            if (!_viewModel.IsReadOnly && !_viewModel.IsRecordingActive && IsListKeyboardShortcutAllowed(e))
+            {
+                _viewModel.MoveSelectedItemsByStep(e.SystemKey == Key.Up ? -1 : 1);
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnItemsListBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete &&
+            Keyboard.Modifiers == ModifierKeys.None &&
+            !_viewModel.IsReadOnly &&
+            !_viewModel.IsRecordingActive &&
+            IsListKeyboardShortcutAllowed(e))
+        {
+            if (_viewModel.RemoveSelectedCommand.CanExecute(null))
+            {
+                _viewModel.RemoveSelectedCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
+    }
+
+    private bool IsListKeyboardShortcutAllowed(KeyEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        var focused = Keyboard.FocusedElement as DependencyObject;
+
+        if (IsInteractiveControlOrChild(source) || IsInteractiveControlOrChild(focused))
+            return false;
+
+        return IsWithinItemsListBox(source) || IsWithinItemsListBox(focused);
+    }
+
+    private bool IsWithinItemsListBox(DependencyObject? node)
+    {
+        var current = node;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ItemsListBox))
+                return true;
+            current = GetParentObject(current);
+        }
+        return false;
+    }
+
+    private bool IsInteractiveControlOrChild(DependencyObject? node)
+    {
+        var current = node;
+        while (current is not null && !ReferenceEquals(current, ItemsListBox))
+        {
+            if (current is HotkeyRecorderBox or ButtonBase or TextBoxBase)
+                return true;
+            current = GetParentObject(current);
+        }
+        return false;
+    }
+
+    private static bool IsInteractiveDescendant(DependencyObject? source, DependencyObject stopAt)
+    {
+        var current = source;
+        while (current is not null && !ReferenceEquals(current, stopAt))
+        {
+            if (current is HotkeyRecorderBox or ButtonBase or TextBoxBase or ScrollBar or Thumb)
+                return true;
+            current = GetParentObject(current);
+        }
+        return false;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        var current = node;
+        while (current is not null)
+        {
+            if (current is T match)
+                return match;
+            current = GetParentObject(current);
+        }
+        return null;
+    }
+
+    private static DependencyObject? GetParentObject(DependencyObject child)
+    {
+        if (child is Visual or Visual3D)
+        {
+            var visualParent = VisualTreeHelper.GetParent(child);
+            if (visualParent is not null)
+                return visualParent;
+        }
+
+        if (child is ContentElement ce)
+        {
+            var parent = ContentOperations.GetParent(ce);
+            if (parent is not null)
+                return parent;
+            if (ce is FrameworkContentElement fce)
+                return fce.Parent;
+        }
+
+        if (child is FrameworkElement fe)
+            return fe.Parent;
+
+        return null;
+    }
+
+    private void TryAutoScrollListBox(Point posInListBox)
+    {
+        var scrollViewer = FindDescendant<ScrollViewer>(ItemsListBox);
+        if (scrollViewer is null || scrollViewer.ScrollableHeight <= 0)
+            return;
+
+        var isItemScrolling = scrollViewer.CanContentScroll;
+        var throttleMs = isItemScrolling ? AutoScrollItemThrottleMs : AutoScrollPixelThrottleMs;
+        var now = Environment.TickCount64;
+        if (now - _lastAutoScrollTicks < throttleMs)
+            return;
+
+        var step = isItemScrolling ? AutoScrollItemStep : AutoScrollPixelStep;
+
+        if (posInListBox.Y < AutoScrollEdgeMargin && scrollViewer.VerticalOffset > 0)
+        {
+            scrollViewer.ScrollToVerticalOffset(Math.Max(0, scrollViewer.VerticalOffset - step));
+            _lastAutoScrollTicks = now;
+        }
+        else if (posInListBox.Y > ItemsListBox.ActualHeight - AutoScrollEdgeMargin &&
+                 scrollViewer.VerticalOffset < scrollViewer.ScrollableHeight)
+        {
+            scrollViewer.ScrollToVerticalOffset(
+                Math.Min(scrollViewer.ScrollableHeight, scrollViewer.VerticalOffset + step));
+            _lastAutoScrollTicks = now;
+        }
+    }
+
+    private (int InsertBeforeIndex, double LineY) CalculateReorderDropTarget(Point posInListBox)
+    {
+        var count = ItemsListBox.Items.Count;
+        if (count == 0)
+            return (0, 2);
+
+        int? firstRealizedIdx = null;
+        double firstRealizedTop = 0;
+        int? lastRealizedIdx = null;
+        double lastRealizedBottom = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            if (ItemsListBox.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container ||
+                !container.IsVisible || container.ActualHeight <= 0)
+            {
+                continue;
+            }
+
+            var top = container.TranslatePoint(new Point(0, 0), ItemsListBox).Y;
+            var bottom = top + container.ActualHeight;
+            var mid = top + (container.ActualHeight / 2.0);
+
+            if (firstRealizedIdx is null)
+            {
+                firstRealizedIdx = i;
+                firstRealizedTop = top;
+            }
+
+            lastRealizedIdx = i;
+            lastRealizedBottom = bottom;
+
+            if (posInListBox.Y < mid)
+                return (i, ClampLineY(top));
+
+            if (posInListBox.Y <= bottom)
+                return (i + 1, ClampLineY(bottom));
+        }
+
+        if (firstRealizedIdx is not null && posInListBox.Y < firstRealizedTop)
+            return (firstRealizedIdx.Value, ClampLineY(firstRealizedTop));
+
+        if (lastRealizedIdx is not null)
+            return (lastRealizedIdx.Value + 1, ClampLineY(lastRealizedBottom));
+
+        return (count, ClampLineY(ItemsListBox.ActualHeight - 3));
+    }
+
+    private double ClampLineY(double rawY) =>
+        Math.Clamp(rawY, 1, Math.Max(1, ItemsListBox.ActualHeight - 3));
+
+    private void ShowReorderInsertionLine(double lineY)
+    {
+        var scrollViewer = FindDescendant<ScrollViewer>(ItemsListBox);
+        var rightMargin = scrollViewer?.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 20.0 : 8.0;
+        ReorderInsertionLine.Margin = new Thickness(8, Math.Max(0, lineY - 1.25), rightMargin, 0);
+        ReorderInsertionLine.Visibility = Visibility.Visible;
+    }
+
+    private void HideReorderInsertionLine()
+    {
+        ReorderInsertionLine.Visibility = Visibility.Collapsed;
+    }
+
+    private void ResetReorderDragState()
+    {
+        _reorderDragStartPoint = null;
+        _reorderDragCandidateItem = null;
+        _pendingCollapseSelectionItem = null;
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+
+            var nested = FindDescendant<T>(child);
+            if (nested is not null)
+                return nested;
+        }
+        return null;
     }
 
     private void OnAddButtonClick(object sender, RoutedEventArgs e)
@@ -527,6 +997,14 @@ public partial class MainWindow : Window
 
     private void OnWindowDragOver(object sender, DragEventArgs e)
     {
+        if (e.Data.GetDataPresent(InternalReorderDataFormat))
+        {
+            e.Effects = DragDropEffects.None;
+            HideReorderInsertionLine();
+            e.Handled = true;
+            return;
+        }
+
         if (_viewModel.IsReadOnly)
         {
             e.Effects = DragDropEffects.None;
@@ -550,6 +1028,13 @@ public partial class MainWindow : Window
 
     private void OnWindowDrop(object sender, DragEventArgs e)
     {
+        if (e.Data.GetDataPresent(InternalReorderDataFormat))
+        {
+            HideReorderInsertionLine();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
             e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {

@@ -35,8 +35,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly string? _readOnlyDetail;
     private readonly string? _newerSchemaMinAppVersion;
     private IReadOnlyList<InstalledAppInfo> _allInstalledApps = [];
+    private readonly List<HotkeyItemViewModel> _selectedItems = [];
     private bool _suppressStartAtLoginCallback;
     private bool _suppressSettingCallbacks;
+    private bool _isResettingSettings;
     private bool _disposed;
 
     public ObservableCollection<HotkeyItemViewModel> Items { get; } = [];
@@ -69,6 +71,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(ImportConfigCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(FixStartupMismatchCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ResetAllSettingsCommand))]
     private bool _isReadOnly;
 
     [ObservableProperty]
@@ -85,9 +88,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _startAtLogin;
-
-    [ObservableProperty]
-    private bool _allowDuplicateWindows;
 
     [ObservableProperty]
     private bool _showVisualFeedback;
@@ -122,9 +122,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsRecordingActive => _recordingSession.State == RecordingState.Recording;
     public bool IsKorean => Strings.Instance.IsKorean;
     public bool IsEnglish => Strings.Instance.IsEnglish;
-    public string AppVersionText => "WinHotKey 1.3.1";
-    public LaunchMode EffectiveDefaultLaunchMode =>
-        AllowDuplicateWindows ? LaunchMode.NewWindow : LaunchMode.FocusExisting;
+    public string AppVersionText => $"WinHotKey {AppVersionInfo.Current}";
+    public LaunchMode EffectiveDefaultLaunchMode => LaunchMode.FocusExisting;
 
     public Func<string?>? BrowseFolderDialogHandler { get; set; }
     public Func<string?>? BrowseAppFileDialogHandler { get; set; }
@@ -136,6 +135,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Func<string?>? ImportConfigDialogHandler { get; set; }
     public Func<ConfigImportMode?>? ChooseImportModeHandler { get; set; }
     public Func<string, bool>? ConfirmWarningDialogHandler { get; set; }
+    public Func<IReadOnlyList<string>, bool>? ConfirmBatchDeleteHandler { get; set; }
+    public Func<bool>? ConfirmResetSettingsHandler { get; set; }
+    public Action? ResetWindowBoundsHandler { get; set; }
+    public Action<IReadOnlyList<HotkeyItemViewModel>, HotkeyItemViewModel?>? SyncSelectionAfterReorderHandler { get; set; }
     public Action<HotkeyItemViewModel>? ScrollToItemHandler { get; set; }
     public Action<bool>? RecordingCaptureChangedHandler { get; set; }
 
@@ -177,9 +180,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _suppressSettingCallbacks = true;
         try
         {
-            AllowDuplicateWindows = ExplorerPathMatcher.ParseLaunchMode(
-                _config.Settings.DefaultLaunchMode,
-                LaunchMode.FocusExisting) == LaunchMode.NewWindow;
             ShowVisualFeedback = _config.Settings.ShowVisualFeedback;
         }
         finally
@@ -404,19 +404,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<HotkeyItemModel> GetModelSnapshot() => _config.Items.ToList();
 
-    public IReadOnlyList<QuickOpenEntry> GetQuickOpenEntries()
-    {
-        return Items
-            .Select(vm => new QuickOpenEntry(
-                vm.Model,
-                vm.Name,
-                vm.Model.ToKeyCombination() is { } c
-                    ? KeyFormatter.Format(c, Win32KeyboardLayoutProvider.Instance)
-                    : null,
-                vm.PathStatus))
-            .ToList();
-    }
-
     public void ApplyAllHotkeysAndUpdateStatus()
     {
         var desired = BuildDesiredMap();
@@ -520,15 +507,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _configService.RequestSave(_config);
     }
 
-    partial void OnAllowDuplicateWindowsChanged(bool value)
-    {
-        if (_suppressSettingCallbacks || IsReadOnly) return;
-
-        _config.Settings.DefaultLaunchMode = ExplorerPathMatcher.ToConfigString(
-            value ? LaunchMode.NewWindow : LaunchMode.FocusExisting);
-        _configService.RequestSave(_config);
-    }
-
     partial void OnShowVisualFeedbackChanged(bool value)
     {
         if (_suppressSettingCallbacks || IsReadOnly) return;
@@ -609,27 +587,164 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AddOrHighlightUrl(result.Value.Url, result.Value.Name);
     }
 
+    public void UpdateSelectedItems(IEnumerable<HotkeyItemViewModel> selected)
+    {
+        _selectedItems.Clear();
+        foreach (var item in selected)
+        {
+            if (Items.Contains(item) && !_selectedItems.Contains(item))
+                _selectedItems.Add(item);
+        }
+
+        RemoveSelectedCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool ReorderItems(IReadOnlyList<Guid> movingIds, int insertBeforeIndex)
+    {
+        if (IsReadOnly || IsRecordingActive || Items.Count <= 1 || movingIds.Count == 0)
+            return false;
+
+        var idSet = movingIds.ToHashSet();
+        var selectedIndices = new List<int>();
+        var selectedTargets = new List<HotkeyItemViewModel>();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (idSet.Contains(Items[i].Id))
+            {
+                selectedIndices.Add(i);
+                selectedTargets.Add(Items[i]);
+            }
+        }
+
+        var result = ListOrderHelper.MoveItems(Items, selectedIndices, insertBeforeIndex);
+        if (!result.Changed)
+            return false;
+
+        ApplyReorderedItemsInPlace(result.Items, selectedTargets, focusTarget: selectedTargets[0]);
+        return true;
+    }
+
+    public bool MoveSelectedItemsByStep(int stepDelta)
+    {
+        if (IsReadOnly || IsRecordingActive || Items.Count <= 1 || stepDelta == 0)
+            return false;
+
+        var targets = GetOrderedEffectiveSelection();
+        if (targets.Count == 0)
+            return false;
+
+        var targetSet = targets.ToHashSet();
+        var selectedIndices = new List<int>(targets.Count);
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (targetSet.Contains(Items[i]))
+                selectedIndices.Add(i);
+        }
+
+        var result = ListOrderHelper.MoveByStep(Items, selectedIndices, stepDelta);
+        if (!result.Changed)
+            return false;
+
+        var focusTarget = stepDelta < 0 ? targets[0] : targets[^1];
+        ApplyReorderedItemsInPlace(result.Items, targets, focusTarget);
+        return true;
+    }
+
+    private void ApplyReorderedItemsInPlace(
+        IReadOnlyList<HotkeyItemViewModel> reordered,
+        IReadOnlyList<HotkeyItemViewModel> selectedTargets,
+        HotkeyItemViewModel? focusTarget)
+    {
+        for (var targetIdx = 0; targetIdx < reordered.Count; targetIdx++)
+        {
+            var desiredItem = reordered[targetIdx];
+            var currentIdx = Items.IndexOf(desiredItem);
+            if (currentIdx >= 0 && currentIdx != targetIdx)
+                Items.Move(currentIdx, targetIdx);
+        }
+
+        _config.Items.Clear();
+        foreach (var vm in Items)
+            _config.Items.Add(vm.Model);
+
+        _selectedItems.Clear();
+        foreach (var item in Items)
+        {
+            if (selectedTargets.Contains(item))
+                _selectedItems.Add(item);
+        }
+
+        SelectedItem = focusTarget is not null && Items.Contains(focusTarget)
+            ? focusTarget
+            : _selectedItems.FirstOrDefault();
+
+        SyncSelectionAfterReorderHandler?.Invoke(_selectedItems.ToList(), SelectedItem);
+        _configService.RequestSave(_config);
+    }
+
+    private List<HotkeyItemViewModel> GetOrderedEffectiveSelection()
+    {
+        if (_selectedItems.Count > 0)
+        {
+            var set = _selectedItems.ToHashSet();
+            return Items.Where(set.Contains).ToList();
+        }
+
+        if (SelectedItem is not null && Items.Contains(SelectedItem))
+            return [SelectedItem];
+
+        return [];
+    }
+
     [RelayCommand(CanExecute = nameof(CanRemoveSelected))]
     private void RemoveSelected()
     {
-        if (SelectedItem is null || IsReadOnly) return;
+        if (IsReadOnly) return;
+
+        var targets = GetOrderedEffectiveSelection();
+        if (targets.Count == 0) return;
 
         CancelActiveRecordingIfAny();
-        var target = SelectedItem;
-        var index = Items.IndexOf(target);
 
-        Items.Remove(target);
-        _config.Items.Remove(target.Model);
+        if (targets.Count >= 2)
+        {
+            var names = targets.Select(t => t.Name).ToList();
+            if (ConfirmBatchDeleteHandler is null || !ConfirmBatchDeleteHandler(names))
+                return;
+        }
 
+        var firstRemovedIndex = Items.IndexOf(targets[0]);
+        foreach (var target in targets)
+        {
+            target.DismissOutsideMouseWarning();
+            Items.Remove(target);
+            _config.Items.Remove(target.Model);
+        }
+
+        _selectedItems.Clear();
         if (Items.Count > 0)
-            SelectedItem = Items[Math.Min(index, Items.Count - 1)];
+        {
+            var next = Items[Math.Min(Math.Max(0, firstRemovedIndex), Items.Count - 1)];
+            SelectedItem = next;
+            _selectedItems.Add(next);
+            SyncSelectionAfterReorderHandler?.Invoke([next], next);
+        }
+        else
+        {
+            SelectedItem = null;
+        }
 
+        RemoveSelectedCommand.NotifyCanExecuteChanged();
         ApplyAllHotkeysAndUpdateStatus();
         _configService.RequestSave(_config);
-        SetInlineFeedback(Strings.Format("Feedback.ItemRemoved", target.Name), isError: false);
+
+        var feedback = targets.Count == 1
+            ? Strings.Format("Feedback.ItemRemoved", targets[0].Name)
+            : Strings.Format("Feedback.ItemsRemoved", targets.Count);
+        SetInlineFeedback(feedback, isError: false);
     }
 
-    private bool CanRemoveSelected() => CanEdit && SelectedItem is not null;
+    private bool CanRemoveSelected() => CanEdit && (_selectedItems.Count > 0 || SelectedItem is not null);
 
     [RelayCommand]
     private void EditItem(HotkeyItemViewModel? item)
@@ -818,15 +933,141 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void OpenSponsorPage()
     {
+        CancelActiveRecordingIfAny();
+        var dispatcher = Application.Current?.Dispatcher;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var _ = Process.Start(new ProcessStartInfo(SponsorUrl) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("sponsor.open_failed", $"ex=\"{ex.Message}\"");
+                if (dispatcher is not null)
+                {
+                    dispatcher.BeginInvoke(() =>
+                    {
+                        if (!_disposed)
+                            SetInlineFeedback(Strings.Format("Feedback.SponsorOpenFailed", ex.Message), isError: true);
+                    });
+                }
+            }
+        });
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void ResetAllSettings()
+    {
+        if (IsReadOnly || _isResettingSettings) return;
+
+        CancelActiveRecordingIfAny();
+        if (ConfirmResetSettingsHandler is null || !ConfirmResetSettingsHandler())
+            return;
+
+        _isResettingSettings = true;
+
+        foreach (var item in Items)
+            item.DismissOutsideMouseWarning();
+
+        Items.Clear();
+        _config.Items.Clear();
+        _selectedItems.Clear();
+        SelectedItem = null;
+        RemoveSelectedCommand.NotifyCanExecuteChanged();
+
+        if (IsUserPaused)
+        {
+            IsUserPaused = false;
+            _trayService.SetPaused(false);
+            _hotkeyService.Resume(SuspendReason.UserPause);
+        }
+
+        _suppressSettingCallbacks = true;
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo(SponsorUrl) { UseShellExecute = true });
+            _config.Settings.DefaultLaunchMode = ExplorerPathMatcher.ToConfigString(LaunchMode.FocusExisting);
+
+            _config.Settings.ShowVisualFeedback = false;
+            ShowVisualFeedback = false;
+
+            // StartAtLogin 속성은 여기서 직접 대입하지 않음 (OnStartAtLoginChanged -> SetEnabled(false) 오호출로 타 설치본 Run 삭제 차단)
+            _config.Settings.StartAtLogin = false;
+            _config.Settings.WindowBounds = null;
+            // Language (Q-8) 및 HasShownTrayHint 유지
         }
-        catch (Exception ex)
+        finally
         {
-            _logger.Warn("sponsor.open_failed", $"ex=\"{ex.Message}\"");
-            SetInlineFeedback(Strings.Format("Feedback.SponsorOpenFailed", ex.Message), isError: true);
+            _suppressSettingCallbacks = false;
         }
+
+        _config.SchemaVersion = AppConfig.CurrentSchemaVersion;
+        _config.MinAppVersion = AppConfig.CurrentMinAppVersion;
+
+        ResetWindowBoundsHandler?.Invoke();
+
+        ApplyAllHotkeysAndUpdateStatus();
+        IsSaveFailing = false;
+        SaveFailureMessage = null;
+        _configService.RequestSave(_config);
+        SetInlineFeedback(Strings.Get("Feedback.ResetDone"), isError: false);
+        _logger.Info("settings.reset", $"language={_config.Settings.Language}");
+
+        var dispatcher = Application.Current?.Dispatcher;
+        _ = Task.Run(() =>
+        {
+            string? startupError = null;
+            try
+            {
+                _startupService.DisableIfOwnedByCurrentPath();
+            }
+            catch (Exception ex)
+            {
+                startupError = ex.Message;
+                _logger.Warn("startup.reset_failed", $"ex=\"{ex.Message}\"");
+            }
+
+            StartupStatusSnapshot? snapshot = null;
+            try
+            {
+                snapshot = _startupService.Reconcile(false);
+            }
+            catch (Exception ex)
+            {
+                startupError ??= ex.Message;
+                _logger.Warn("startup.reconcile_after_reset_failed", $"ex=\"{ex.Message}\"");
+            }
+
+            return (snapshot, startupError);
+        }).ContinueWith(
+            t =>
+            {
+                void FinishOnUi()
+                {
+                    _isResettingSettings = false;
+                    if (_disposed) return;
+
+                    if (t.Status == TaskStatus.RanToCompletion)
+                    {
+                        if (t.Result.snapshot is { } snap)
+                            ApplyStartupReconciliation(snap);
+
+                        if (!string.IsNullOrWhiteSpace(t.Result.startupError))
+                        {
+                            SetInlineFeedback(
+                                Strings.Format("Feedback.ResetDoneWithStartupWarning", t.Result.startupError),
+                                isError: true);
+                        }
+                    }
+                }
+
+                if (dispatcher is not null)
+                    dispatcher.BeginInvoke(FinishOnUi);
+                else
+                    FinishOnUi();
+            },
+            TaskScheduler.Default);
     }
 
     [RelayCommand]
@@ -924,9 +1165,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _suppressSettingCallbacks = true;
         try
         {
-            AllowDuplicateWindows = ExplorerPathMatcher.ParseLaunchMode(
-                _config.Settings.DefaultLaunchMode,
-                LaunchMode.FocusExisting) == LaunchMode.NewWindow;
             ShowVisualFeedback = _config.Settings.ShowVisualFeedback;
         }
         finally
@@ -934,15 +1172,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _suppressSettingCallbacks = false;
         }
 
+        DismissAllOutsideMouseWarnings();
         _config.Items.Clear();
         _config.Items.AddRange(imported.Items);
 
         Items.Clear();
+        _selectedItems.Clear();
+        SelectedItem = null;
         foreach (var model in _config.Items)
         {
             var vm = new HotkeyItemViewModel(model, OnItemEnabledToggled);
             Items.Add(vm);
         }
+
+        RemoveSelectedCommand.NotifyCanExecuteChanged();
 
         HydrateRegisteredAppIcons();
         if (_config.Items.Any(i => i.IsAppType) && !_installedAppsService.IsCacheLoaded)

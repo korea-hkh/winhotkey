@@ -1,41 +1,26 @@
 using System.Reflection;
-using WinHotKey.Core;
-using WinHotKey.Core.Config;
 using WinHotKey.Core.Localization;
 using DrawingIcon = System.Drawing.Icon;
 using WinForms = System.Windows.Forms;
 
 namespace WinHotKey.Services;
 
-public sealed record QuickOpenEntry(
-    HotkeyItemModel Item,
-    string DisplayName,
-    string? ShortcutText,
-    PathStatus PathStatus);
-
 public sealed class TrayIconService : IDisposable
 {
-    private const int MaxQuickOpenItems = 10;
-
     private readonly WinForms.NotifyIcon _notifyIcon;
     private readonly WinForms.ContextMenuStrip _menu;
     private readonly System.Drawing.Font _boldMenuFont;
     private readonly DrawingIcon _normalIcon;
     private readonly DrawingIcon _pausedIcon;
-    private readonly Func<IReadOnlyList<QuickOpenEntry>> _quickOpenProvider;
     private readonly Func<bool> _isPausedProvider;
     private bool _disposed;
 
     public event Action? OpenSettingsRequested;
-    public event Action<HotkeyItemModel>? QuickOpenRequested;
     public event Action? TogglePauseRequested;
     public event Action? ExitRequested;
 
-    public TrayIconService(
-        Func<IReadOnlyList<QuickOpenEntry>> quickOpenProvider,
-        Func<bool> isPausedProvider)
+    public TrayIconService(Func<bool> isPausedProvider)
     {
-        _quickOpenProvider = quickOpenProvider;
         _isPausedProvider = isPausedProvider;
 
         _normalIcon = LoadEmbeddedIcon("WinHotKey.Assets.tray.ico");
@@ -98,36 +83,6 @@ public sealed class TrayIconService : IDisposable
         };
         openSettings.Click += (_, _) => OpenSettingsRequested?.Invoke();
         _menu.Items.Add(openSettings);
-
-        // 화면 클릭(click) 항목은 트레이 메뉴 닫힘·포커스 충돌 방지를 위해 빠른 열기 목록에서 제외 (PRD F-16)
-        var entries = _quickOpenProvider()
-            .Where(x => x.Item.IsSupportedType && !x.Item.IsClickType && x.PathStatus != PathStatus.Missing)
-            .ToList();
-
-        if (entries.Count > 0)
-        {
-            _menu.Items.Add(new WinForms.ToolStripSeparator());
-
-            var shown = entries.Take(MaxQuickOpenItems).ToList();
-            foreach (var entry in shown)
-            {
-                var label = string.IsNullOrWhiteSpace(entry.ShortcutText)
-                    ? entry.DisplayName
-                    : $"{entry.DisplayName}\t{entry.ShortcutText}";
-
-                var menuItem = new WinForms.ToolStripMenuItem(label);
-                var captured = entry.Item;
-                menuItem.Click += (_, _) => QuickOpenRequested?.Invoke(captured);
-                _menu.Items.Add(menuItem);
-            }
-
-            if (entries.Count > MaxQuickOpenItems)
-            {
-                var moreItem = new WinForms.ToolStripMenuItem(Strings.Format("Tray.Menu.More", entries.Count - MaxQuickOpenItems));
-                moreItem.Click += (_, _) => OpenSettingsRequested?.Invoke();
-                _menu.Items.Add(moreItem);
-            }
-        }
 
         _menu.Items.Add(new WinForms.ToolStripSeparator());
 

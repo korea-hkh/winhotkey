@@ -80,6 +80,18 @@ public static class StartupDecision
     }
 
     /// <summary>
+    /// F-20: HKCU Run 값이 현재 실행 경로를 가리키고 있는지 파일 I/O 없이 순수 경로 비교로 판별합니다.
+    /// </summary>
+    public static bool IsOwnedByCurrentPath(string? runValue, string currentPath)
+    {
+        if (string.IsNullOrWhiteSpace(currentPath))
+            return false;
+
+        var registeredExe = ParseExePathFromRunValue(runValue);
+        return !string.IsNullOrWhiteSpace(registeredExe) && PathNormalizer.AreEqual(registeredExe, currentPath);
+    }
+
+    /// <summary>
     /// StartupApproved REG_BINARY 첫 바이트가 홀수(0x03, 0x07 등)이면 작업 관리자에서 비활성화된 상태입니다.
     /// </summary>
     public static bool IsDisabledByTaskManager(byte[]? startupApprovedBytes)

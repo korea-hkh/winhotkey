@@ -77,6 +77,25 @@ public sealed class StartupService
         _logger?.Info("startup.update_current", $"exe=\"{_currentExePath}\"");
     }
 
+    /// <summary>
+    /// F-20: Run\WinHotKey가 현재 실행 경로를 가리킬 때만 Run과 StartupApproved 값을 함께 삭제합니다.
+    /// (파일 I/O 없이 순수 경로 비교만 수행하며, 타 경로 설치본/포터블본의 자동 실행을 보호합니다.)
+    /// </summary>
+    public bool DisableIfOwnedByCurrentPath()
+    {
+        var registeredRaw = ReadRunValue();
+        if (!StartupDecision.IsOwnedByCurrentPath(registeredRaw, _currentExePath))
+        {
+            _logger?.Info("startup.reset_preserved", $"current=\"{_currentExePath}\"");
+            return false;
+        }
+
+        DeleteRunValueStrict();
+        DeleteStartupApprovedValueBestEffort();
+        _logger?.Info("startup.reset_cleared", $"exe=\"{_currentExePath}\"");
+        return true;
+    }
+
     public bool IsDisabledByTaskManager()
     {
         try
@@ -114,12 +133,30 @@ public sealed class StartupService
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
-            key?.DeleteValue(ValueName, throwOnMissingValue: false);
+            DeleteRunValueStrict();
         }
         catch
         {
             // Ignore missing key
+        }
+    }
+
+    private static void DeleteRunValueStrict()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+        key?.DeleteValue(ValueName, throwOnMissingValue: false);
+    }
+
+    private static void DeleteStartupApprovedValueBestEffort()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StartupApprovedKeyPath, writable: true);
+            key?.DeleteValue(ValueName, throwOnMissingValue: false);
+        }
+        catch
+        {
+            // StartupApproved는 선택적 정리 대상이므로 권한·부재 오류를 무시
         }
     }
 }
