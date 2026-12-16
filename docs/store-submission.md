@@ -117,7 +117,7 @@ powershell -File scripts\build-msix.ps1 -DevSign
    - [x] **T-38**: 앱 내 후원 버튼·외부 결제 링크 0개 / 좌측 `스토어 모드` 배지 표시 / 항목 추가 후 재시작 저장 복원
    - [ ] **T-39**: Windows 설정에서 시작 앱 끄기 → WinHotKey에서 체크 클릭 시 원복·확인 팝업(`예`) → `시작 프로그램 > 시작 앱` 열림 → 다시 켠 뒤 창 복귀 시 체크박스 자동 갱신 및 안내·하단 피드백 자동 정리 *(실기 확인 완료)* / 재로그인 시 창 없이 트레이 조용히 시작 및 `⚙ → 설정 초기화...` 시 시작 앱 해제 *(실기 검증 대기, 단위 테스트 통과)*
    - [x] **T-40**: 실행 중 다시 실행 시 기존 창 포커스 / 전역 키보드·마우스 단축키 / `F-16` 화면 클릭 정상 동작
-   - [ ] **T-41**: Windows `설정 > 앱`에서 제거 시 가상화 설정·로그 정리 확인 + **Windows App Certification Kit (WACK)** 실행 통과
+   - [ ] **T-41**: **Windows App Certification Kit (WACK)** 실행 통과 *(실기 통과 완료: `OVERALL_RESULT=WARNING`, 22 PASS / 1 OPTIONAL / 1 WARNING / 필수 불합격 0건)* / Windows `설정 > 앱`에서 제거 시 가상화 설정·로그 정리 확인 *(정식 스토어 전환 시 최종 확인)*
 
 ### 4단계: Microsoft Store 제출용 최종 미서명 `.msix` 빌드
 Partner Center에서 앱 이름 예약 후 발급받은 **패키지 ID(`Identity Name`)**와 **게시자(`Publisher CN`)**를 넣어 최종 제출용 파일(미서명)을 생성합니다:

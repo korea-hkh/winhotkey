@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 | :--- | :--- |
 | 문서 버전 | **Rev 1.21** |
-| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (구현·로컬 실기 검증 완료: Microsoft Store 전용 MSIX · 앱 내 후원 버튼 제거, WACK·제출 대기)** |
+| 대상 제품 버전 | v1.0~v1.3.3 (GitHub 구현 완료) / **v1.3.4 (구현·실기·WACK 통과 완료: Microsoft Store 전용 MSIX, Partner Center 제출 대기)** |
 | 작성일 | 2026-12-16 |
 | 관련 문서 | 기술 요구사항: [TRD.md](./TRD.md) (Rev 1.13) |
 | 지원 OS | **Windows 11 22H2 이상 (x64)** — Windows 10 22H2는 Best-effort(공식 검증 제외) |
@@ -369,7 +369,7 @@ flowchart LR
 #### F-21. 네이티브 타이틀 바 복원 및 UI 정리 *(v1.3.2~v1.3.3 완료 → v1.3.4에서 앱 내 후원 버튼 제거로 이관)*
 v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 11 타이틀 바(Snap Layouts·고대비·접근성)를 복원하고, 트레이 우클릭 메뉴 3항목 단순화·`새 창 중복 허용` 보류 이관·URL 1줄 말줄임 + 전체 URL 줄바꿈 툴팁(v1.3.3)을 완료했다. *(v1.3.2~v1.3.3에서 `⚙` 설정 팝업 하단에 두었던 외부 Ko-fi 후원 버튼은 Microsoft Store 공식 배포 정책 준수를 위해 v1.3.4 `F-22`에서 앱 UI로부터 제거한다.)*
 
-### 3.6 P2 — v1.3.4 구현·로컬 실기 검증 완료 (WACK·제출 대기): Microsoft Store (MSIX) 공식 배포판 및 앱 내 후원 버튼 제거
+### 3.6 P2 — v1.3.4 구현·실기·WACK 통과 완료 (Partner Center 제출 대기): Microsoft Store (MSIX) 공식 배포판 및 앱 내 후원 버튼 제거
 
 #### F-22. Microsoft Store 공식 배포(MSIX) 대응 및 앱 내 후원 버튼 제거
 **`v1.3.4`를 Microsoft Store 전용 공식 배포판(MSIX)**으로 완성해 SmartScreen 경고 없는 공식 설치 경로를 확보한다. **`v1.3.4` 소스코드와 `PRIVACY.md`는 GitHub 저장소(`main`)에 커밋·푸시해 코드 백업 및 스토어 심사용 공개 URL을 확보하되, GitHub Releases(다운로드 게시)에는 `v1.3.4`를 올리지 않고 Microsoft Store 전용으로 출시**한다(GitHub Releases는 `v1.3.3`을 유지하고 이후 `v1.4+` 기능 확장을 진행하며, 스토어 배포본도 버그 리포트·업데이트 요청 시 수정·갱신한다).
@@ -575,7 +575,7 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 - [ ] MSIX 환경의 `로그인 시 자동 실행`이 Windows 공식 `StartupTask` API로 동작하며, 로그인 자동 시작(`ActivationKind.StartupTask`) 시 `--minimized` 인수 없이도 창을 열지 않고 시스템 트레이로 조용히 시작한다. *(구현 완료 — 실제 PC 재로그인 검증 대기)*
 - [x] MSIX 환경에서 사용자가 작업 관리자·Windows 설정에서 시작 앱을 꺼 둔 경우(`DisabledByUser`) 체크 클릭 시 체크가 되돌려지며 **확인 팝업(`예`/`아니오`)**을 통해 **Windows `시작 프로그램 > 시작 앱` 설정 화면(`ms-settings:startupapps`)이 바로 열리고**(정책 차단 `DisabledByPolicy` 시 안내 표시), Windows 설정에서 다시 켠 뒤 메인 창 복귀 시 체크박스·안내·하단 피드백이 자동 갱신·정리되며, `F-20` 설정 초기화 시 `StartupTask`가 안전하게 비활성화된다.
 - [x] 기존 비패키지 빌드(포터블·`Setup.exe`)의 컴파일·단위 테스트(235/235 통과)·배포 크기(`≤ 75MB` / `≤ 175MB` / `≤ 60MB`, 용량 증가 `0 MB`)에 회귀가 없다.
-- [ ] MSIX `runFullTrust` 환경에서 단일 인스턴스 중복 실행 활성화, 전역 키보드·마우스 단축키, 화면 클릭(`F-16`)이 정상 동작하며, Microsoft Store 필수 시각 자산 PNG 세트(35종)·`PRIVACY.md`(한/영)·`docs/store-submission.md`(1회 클릭·훅 해제 사유서 포함)가 준비되고 로컬 사이드로드(`T-38`~`T-40` 완료) 및 WACK 검증(`T-41` 대기)을 통과한다.
+- [x] MSIX `runFullTrust` 환경에서 단일 인스턴스 중복 실행 활성화, 전역 키보드·마우스 단축키, 화면 클릭(`F-16`)이 정상 동작하며, Microsoft Store 필수 시각 자산 PNG 세트(35종)·`PRIVACY.md`(한/영)·`docs/store-submission.md`(1회 클릭·훅 해제 사유서 포함)가 준비되고 로컬 사이드로드(`T-38`~`T-40`) 및 **WACK 사전 인증 검사**(`OVERALL_RESULT=WARNING`, 22 PASS / 1 OPTIONAL / 1 WARNING / 필수 불합격 0건)를 통과했다.
 - [ ] **`v1.3.4` Microsoft Store 전용 `WinHotKey-1.3.4-x64.msix`** 빌드(실측 **81.58 MB**, `≤ 90MB` 충족) 및 Partner Center 제출 준비가 완료된다 *(GitHub Releases에는 게시하지 않음)*.
 
 ---
@@ -596,7 +596,7 @@ v1.3.1의 `WindowChrome` 커스텀 타이틀 바를 제거해 OS 표준 Windows 
 | **Phase 6B — v1.3 레코더 통합 · 외부 시도 팝업 · 검증** | **완료** | `WH_MOUSE_LL` 녹화 가로채기 기반 창 내부 녹화 + 창 바깥 시도 시 붉은 버튼·상단 팝업 안내, 한/영 번역, JSON 가져오기, 실기 검증 및 v1.3 포터블 ZIP·`Setup.exe` 패키징 | 8.3 완료 기준 통과 및 v1.3.0 빌드 완료 |
 | **Phase 6C — v1.3.1 Ko-fi 후원 연동 및 대문 정리** | **완료** | 타이틀 바 Ko-fi `Support me` 버튼, `.github/FUNDING.yml`, `README.md`, `v1.3.1` 릴리스 패키징 | 커밋·푸시 및 `v1.3.1` 태그 완료 (`59e29fb`) |
 | **Phase 7 — v1.3.2~v1.3.3 목록 편집 · 초기화 · 컨셉 정리 · URL 가독성** | **완료** | `F-18`~`F-21`, 트레이 단순화, `새 창 중복 허용` 보류 이관, URL 1줄 말줄임 + 전체 URL 툴팁 | 단위 테스트 217개 통과, `v1.3.3` 커밋·태그 및 2종 패키징 완료 (`e588ae5`) |
-| **Phase 8 — v1.3.4 Microsoft Store 전용 (MSIX) 공식 배포판** | **구현 완료 (WACK·제출 대기)** | `F-22` 앱 내 외부 후원 버튼 제거, MSIX 환경 감지(`스토어 모드`), 조건부 WinRT `StartupTask` + 확인 팝업(`ms-settings:startupapps`) + 창 복귀 자동 동기화·안내 정리 + 트레이 조용한 시작, Store 시각 자산 PNG 35종·`Package.appxmanifest`·`PRIVACY.md`·`docs/store-submission.md`, Windows 11 SDK 기반 로컬 사이드로드 실기 검증 완료 (`51793fc`) | 단위 테스트 235개 통과 · `MSIX` 81.58 MB 실측 · WACK(`T-41`) 및 Partner Center 제출 대기 |
+| **Phase 8 — v1.3.4 Microsoft Store 전용 (MSIX) 공식 배포판** | **WACK 통과 (Partner Center 제출 대기)** | `F-22` 앱 내 외부 후원 버튼 제거, MSIX 환경 감지(`스토어 모드`), 조건부 WinRT `StartupTask` + 확인 팝업(`ms-settings:startupapps`) + 창 복귀 자동 동기화·안내 정리 + 트레이 조용한 시작, Store 시각 자산 PNG 35종·`Package.appxmanifest`·`PRIVACY.md`·`docs/store-submission.md`, 로컬 사이드로드 실기·WACK 검증 통과 (`51793fc`) | 단위 테스트 235개 통과 · `MSIX` 81.58 MB 실측 · WACK 통과(`22 PASS / 필수 불합격 0건`) · Partner Center 최종 제출 대기 |
 
 ---
 
