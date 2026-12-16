@@ -193,6 +193,6 @@ public sealed class ListOrderAndResetTests
     [Fact]
     public void AppVersionInfo_MatchesProjectVersion()
     {
-        Assert.Equal("1.3.2", AppVersionInfo.Current);
+        Assert.Equal("1.3.3", AppVersionInfo.Current);
     }
 }

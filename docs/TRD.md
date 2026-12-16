@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | **Rev 1.9 (v1.3.2 실기 피드백 반영: 트레이 단순화·중복 창 옵션 보류·후원 버튼 시인성 보강)** |
-| 대상 제품 버전 | v1.0~v1.3.2 (구현 완료) |
+| 문서 버전 | **Rev 1.10 (v1.3.3 URL 1줄 표시·전체 URL 툴팁 반영)** |
+| 대상 제품 버전 | v1.0~v1.3.3 (구현 완료) |
 | 작성일 | 2026-12-16 |
-| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.15) |
+| 관련 문서 | 제품 요구사항: [PRD.md](./PRD.md) (Rev 1.16) |
 
 > [!NOTE]
 > 이 문서는 PRD의 요구사항을 **어떻게** 구현할지 정의합니다. 요구사항 ID(F-xx)는 [PRD.md](./PRD.md)를 따릅니다. PRD와 이 문서가 충돌하면 **PRD가 우선**이며, 이 문서는 구현 중 실측 결과에 따라 갱신합니다.
@@ -52,7 +52,7 @@
     <AssemblyName>WinHotKey</AssemblyName>
     <RootNamespace>WinHotKey</RootNamespace>
     <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
-    <Version>1.3.2</Version> <!-- 단일 출처: 런타임 UI·로그 버전은 어셈블리 메타데이터(AssemblyVersion/InformationalVersion)에서 자동 조회 -->
+    <Version>1.3.3</Version> <!-- 단일 출처: 런타임 UI·로그 버전은 어셈블리 메타데이터(AssemblyVersion/InformationalVersion)에서 자동 조회 -->
   </PropertyGroup>
   <ItemGroup>
     <!-- WPF와 이름 충돌 방지 (Application, MessageBox, Point, Color, Brush 등) -->
@@ -826,6 +826,7 @@ flowchart LR
   - 좌측 사이드바 `새 창 중복 허용` 체크박스와 `EditItemDialog`의 `LaunchMode` 콤보박스를 제거하고 `EffectiveDefaultLaunchMode`를 `LaunchMode.FocusExisting`으로 고정한다(`config.json`의 `defaultLaunchMode`/`launchMode` 필드 및 전략 클래스는 스키마 호환·추후 재도입을 위해 보존).
   - **추후 재도입 기술 과제 (PRD §3.6 연동)**: ① Windows 11 탐색기가 `ShellExecute("open")`에서 기존 창을 자체 재사용하는 동작 우회(`explorer.exe /n` 분리 + 서드파티 파일 관리자 호환), ② `.lnk` 바로가기 대상 `.exe` 해석을 `FocusOrToggleAppStrategy`에 일원화, ③ 단일 인스턴스 앱 중복 실행 불가 안내.
 - **(v1.3.2) 런타임 버전 단일 출처화**: `MainViewModel.AppVersionText`와 `App.xaml.cs` 시작 로그의 버전 문자열을 수동 하드코딩 대신 어셈블리 메타데이터(`Assembly.GetExecutingAssembly().GetName().Version`, `major.minor.build`)에서 자동 추출해 `.csproj` `<Version>`과의 드리프트를 방지한다.
+- **(v1.3.3) URL 항목 1줄 표시 + 전체 URL 줄바꿈 툴팁**: `ItemsListBox`의 `ItemSubtitle`에 `TextWrapping="NoWrap"` + `TextTrimming="CharacterEllipsis"`를 적용해 긴 URL이 여러 줄로 늘어지지 않도록 고정하고, `ItemsListBox.Resources`의 `ToolTip` 스타일(`MaxWidth="480"`, `TextWrapping="Wrap"`)과 `InitialShowDelay="250"`·`ShowDuration="15000"`으로 호버 시 전체 URL을 깔끔하게 표시한다.
 
 ### 8.5 v1.1 고도화 구현 명세 (F-11~F-14, URL, 다국어)
 - **F-11 기존 탐색기 창 스마트 포커스**: `ExplorerInterop`이 COM `IShellWindows`로 열린 파일 탐색기 창과 Windows 11 활성 탭 경로를 열거하고, `ExplorerPathMatcher.FindBestMatchingWindow`가 정규화 경로와 일치하는 창(활성 탭 우선)을 선택한다. `WindowFocusService.FocusWindow`가 최대화 상태를 보존하면서 해당 창을 포그라운드로 활성화한다.
@@ -1095,4 +1096,5 @@ public static class ListOrderHelper
 | 1.6 | 2026-12-16 | **v1.3.2 `F-18`~`F-20` 기술 설계 반영 ([PRD.md](./PRD.md) Rev 1.12 동기화)**: ① §8.7 신설 — `Core/ListOrderHelper.cs`(`MoveItems`/`MoveByStep`), 내부 전용 드래그 포맷·≥ 6px 임계값·삽입선·자동 스크롤·`ObservableCollection.Move` 제자리 재배열, `SelectionMode="Extended"` 다중 선택 + `Delete` 키 포커스 경계 보호 + `Alt + ↑`/`↓` 키보드 이동 + 2개 이상 삭제 미리보기 확인 창, `⚙` 설정 초기화(`ResetWindowBoundsHandler` 즉시 740×490 중앙 복원 + `StartupService.DisableIfOwnedByCurrentPath` + `Reconcile(false)` 동기화 + 언어 유지) ② §8.2·§8.4·§3.4·§11.1·§11.2(`T-33`~`T-36`)·§12(`R-10`/`R-11`) 현행화 |
 | 1.7 | 2026-12-16 | **Rev 1.6 비판적 검토 및 PRD Rev 1.13 정합화 반영**: ① §8.7을 §8.6 뒤로 재배치(`8.4 → 8.5 → 8.6 → 8.7` 정상화) ② `F-20` `StartAtLogin` 직접 대입 금지(타 설치본 `Run` 삭제 차단) + `DisableIfOwnedByCurrentPath`/`Reconcile(false)` `Task.Run` 백그라운드 실행 후 `ApplyStartupReconciliation` 반영(UI 스레드 `File.Exists` 블로킹 제거) + `ResetWindowBoundsHandler` `WindowState = Normal` 선행 적용 + `_isReadOnly` `NotifyCanExecuteChangedFor(ResetAllSettingsCommand)` 명시 ③ `F-18` `Alt + ↑`/`↓` `PreviewKeyDown` 확정·간격 보존 1칸 스왑(`MoveByStep`)·이동 후 `ListBoxItem.Focus()` 복원·`Keyboard.Modifiers == None` 오드래그 차단·보류 클릭 수동 포커스·45ms 자동 스크롤 스로틀·스크롤바 여백 보정·가상화 안전 판정 명시 ④ `F-19` `Keyboard.FocusedElement` 동시 검사 + `Core/BatchDeletePreviewFormatter.cs` 순수 분리 ⑤ §2·§4.5·§5.1·§5.3·§7.4의 구 `Mouse.Capture`/`IsMouseSideButton`/`MapMouseXButton` 잔재를 현행 `MButton`+`WH_MOUSE_LL` 녹화 가로채기로 전면 동기화 및 §1·§3.1·§3.4·§11.1·§11.2 현행화 |
 | 1.8 | 2026-12-16 | **v1.3.1 컨셉 정합성 검토 반영 ([PRD.md](./PRD.md) Rev 1.14 동기화)**: ① §8.4 `F-21` 반영 — `WindowChrome` 커스텀 타이틀 바 제거 및 OS 표준 Windows 11 타이틀 바(Snap Layouts·고대비·접근성) 복원, 좌측 사이드바 저장 모드 배지 아래 절제된 무채색 Fluent 후원 버튼(`Sidebar.Sponsor` 한/영 전환·기본 `FocusVisualStyle`·비-URL 툴팁) 배치, `OpenSponsorPageCommand`의 `CancelActiveRecordingIfAny()` + `Task.Run` 백그라운드 실행 및 미사용 `SettingsPopup.Sponsor` 키 정리 ② 어셈블리 메타데이터 기반 런타임 버전 단일 출처화(§2.1·§8.4) ③ §9.3 GitHub Releases 설치형+포터블 2종 동시 배포 명문화 ④ `T-37` 추가 및 `R-8` 휠 클릭 문구 정합화 |
-| **1.9** | 2026-12-16 | **v1.3.2 실기 피드백 반영 ([PRD.md](./PRD.md) Rev 1.15 동기화)**: ① §8.3 트레이 우클릭 메뉴에서 `빠른 열기` 항목 목록 제거(3항목 단순화) ② §8.4 `새 창 중복 허용` UI(사이드바·`EditItemDialog`) 제거 및 추후 `explorer.exe /n`·`.lnk` 해석 보강 후 재도입 맥락 기록 ③ §8.4 `F-21` `⚙` 설정 팝업 하단 Ko-fi 버튼 정중앙 고대비 검은 글씨(`#111111`) 확정 및 `T-33`·`T-37` 갱신 |
+| 1.9 | 2026-12-16 | **v1.3.2 실기 피드백 반영 ([PRD.md](./PRD.md) Rev 1.15 동기화)**: ① §8.3 트레이 우클릭 메뉴에서 `빠른 열기` 항목 목록 제거(3항목 단순화) ② §8.4 `새 창 중복 허용` UI(사이드바·`EditItemDialog`) 제거 및 추후 `explorer.exe /n`·`.lnk` 해석 보강 후 재도입 맥락 기록 ③ §8.4 `F-21` `⚙` 설정 팝업 하단 Ko-fi 버튼 정중앙 고대비 검은 글씨(`#111111`) 확정 및 `T-33`·`T-37` 갱신 |
+| **1.10** | 2026-12-16 | **v1.3.3 URL 항목 1줄 말줄임 + 전체 URL 줄바꿈 툴팁 반영 ([PRD.md](./PRD.md) Rev 1.16 동기화)** 및 `<Version>1.3.3</Version>` 갱신 |

@@ -289,6 +289,18 @@
                              PreviewKeyDown="OnItemsListBoxPreviewKeyDown"
                              KeyDown="OnItemsListBoxKeyDown"
                              AutomationProperties.Name="{Binding [List.AutomationName], Source={x:Static loc:Strings.Instance}, Mode=OneWay}">
+                        <ListBox.Resources>
+                            <Style TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
+                                <Setter Property="MaxWidth" Value="480" />
+                                <Setter Property="ContentTemplate">
+                                    <Setter.Value>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.Resources>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -331,6 +343,8 @@
                                           Background="Transparent"
                                           Cursor="Hand"
                                           ToolTip="{Binding NameAreaTooltip}"
+                                          ToolTipService.InitialShowDelay="250"
+                                          ToolTipService.ShowDuration="15000"
                                           MouseLeftButtonDown="OnItemNameAreaMouseLeftButtonDown">
                                         <Image Source="{Binding AppIcon}"
                                                Width="20"
@@ -368,13 +382,15 @@
                                         </TextBlock>
                                     </Grid>
 
-                                    <!-- 3. 이름 + URL 세부 주소 / 경고 보조 문구 (더블클릭: URL은 주소 수정, 폴더·앱은 바로 실행) -->
+                                    <!-- 3. 이름 + URL 세부 주소(1줄 말줄임, 호버 시 전체 URL) / 경고 보조 문구 -->
                                     <StackPanel Grid.Column="2"
                                                 VerticalAlignment="Center"
                                                 Margin="0,0,10,0"
                                                 Background="Transparent"
                                                 Cursor="Hand"
                                                 ToolTip="{Binding NameAreaTooltip}"
+                                                ToolTipService.InitialShowDelay="250"
+                                                ToolTipService.ShowDuration="15000"
                                                 MouseLeftButtonDown="OnItemNameAreaMouseLeftButtonDown">
                                         <TextBlock Text="{Binding Name}"
                                                    FontSize="13"
@@ -383,7 +399,8 @@
                                         <TextBlock Text="{Binding ItemSubtitle}"
                                                    FontSize="11"
                                                    Opacity="0.72"
-                                                   TextWrapping="Wrap"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"
                                                    Margin="0,1,0,0"
                                                    Visibility="{Binding ShowItemSubtitle, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock Text="{Binding PathWarningText}"
